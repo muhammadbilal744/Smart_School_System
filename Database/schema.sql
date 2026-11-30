@@ -249,5 +249,3 @@ CREATE INDEX idx_result_enrollment  ON result(enrollment_id);
 -- ------------------------------------------------------------
 INSERT INTO attendance_status (name) VALUES
     ('Present'), ('Absent'), ('Late'), ('Leave');
-
-select *from section;
