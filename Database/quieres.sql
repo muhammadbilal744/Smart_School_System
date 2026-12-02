@@ -1,4 +1,4 @@
--- ============================================================
+"-- ============================================================
 -- Smart School Management System - queries.sql  (Step 7)
 -- Run views.sql FIRST (Q5 and Q10 use the views).
 -- Run one query at a time: select it, then press F5.

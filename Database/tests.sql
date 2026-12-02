@@ -71,4 +71,4 @@ DELETE FROM audit_log;
 -- !! Open a NEW Query Tool tab on school_db and do NOT run Test 1 there !!
 -- EXPECTED: ERROR  "app.user_id is not set ..."
 -- ------------------------------------------------------------
-UPDATE result SET marks_obtained = 70 WHERE result_id = 1;
+UPDATE result SET marks_obtained = 70 WHERE result_id = 1;#$

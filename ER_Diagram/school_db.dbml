@@ -1,0 +1,252 @@
+// Smart School Management System - ER diagram (SRS v1.3, Version 1 scope)
+// Paste this whole file into https://dbdiagram.io (New diagram -> paste -> done)
+// 21 tables. One school per installation, so there is no school_id anywhere.
+
+// ---------- Enums ----------
+Enum user_role {
+  admin
+  teacher
+}
+
+Enum student_status {
+  Active
+  Withdrawn
+  Transferred
+}
+
+Enum employment_status {
+  Active
+  Resigned
+}
+
+Enum payment_method {
+  Cash
+  Bank_Transfer
+  Cheque
+}
+
+Enum audit_action {
+  INSERT
+  UPDATE
+  DELETE
+}
+
+// ---------- School and users ----------
+Table school_profile {
+  id int [pk, note: 'CHECK (id = 1) so only one row can exist (BR-01)']
+  name varchar(150) [not null]
+  address varchar(255)
+  phone varchar(20)
+  email varchar(100)
+}
+
+Table teacher {
+  teacher_id int [pk, increment]
+  name varchar(100) [not null]
+  phone varchar(20)
+  joining_date date
+  status employment_status [not null, default: 'Active']
+}
+
+Table app_user {
+  user_id int [pk, increment]
+  username varchar(50) [not null, unique]
+  password_hash varchar(255) [not null, note: 'Store a hash, never the plain password']
+  role user_role [not null]
+  teacher_id int [unique, ref: - teacher.teacher_id, note: 'Filled only for teacher accounts']
+  is_active boolean [not null, default: true, note: 'BR-09: inactive users cannot log in']
+}
+
+// ---------- Students ----------
+Table student {
+  student_id int [pk, increment]
+  admission_no varchar(20) [not null, unique, note: 'BR-02']
+  name varchar(100) [not null]
+  father_name varchar(100)
+  dob date
+  gender varchar(10)
+  guardian_name varchar(100)
+  guardian_phone varchar(20)
+  address varchar(255)
+  admission_date date
+  status student_status [not null, default: 'Active']
+}
+
+// ---------- Academic structure ----------
+Table academic_session {
+  session_id int [pk, increment]
+  name varchar(20) [not null, unique, note: 'Example: 2026-2027']
+  start_date date [not null]
+  end_date date [not null, note: 'CHECK (end_date > start_date)']
+}
+
+Table class {
+  class_id int [pk, increment]
+  name varchar(50) [not null, unique]
+}
+
+Table section {
+  section_id int [pk, increment]
+  class_id int [not null, ref: > class.class_id]
+  name varchar(20) [not null]
+
+  indexes {
+    (class_id, name) [unique]
+  }
+}
+
+Table subject {
+  subject_id int [pk, increment]
+  name varchar(100) [not null, unique]
+}
+
+Table enrollment {
+  enrollment_id int [pk, increment]
+  student_id int [not null, ref: > student.student_id]
+  section_id int [not null, ref: > section.section_id]
+  session_id int [not null, ref: > academic_session.session_id]
+  roll_no int
+
+  indexes {
+    (student_id, session_id) [unique, note: 'BR-03: one enrollment per session']
+    (section_id, session_id, roll_no) [unique]
+  }
+}
+
+Table teaching_assignment {
+  assignment_id int [pk, increment]
+  teacher_id int [not null, ref: > teacher.teacher_id]
+  subject_id int [not null, ref: > subject.subject_id]
+  section_id int [not null, ref: > section.section_id]
+  session_id int [not null, ref: > academic_session.session_id]
+
+  indexes {
+    (subject_id, section_id, session_id) [unique, note: 'One teacher per subject per section per session']
+  }
+}
+
+// ---------- Attendance ----------
+Table attendance_status {
+  status_id int [pk, increment]
+  name varchar(20) [not null, unique, note: 'Present, Absent, Late, Leave']
+}
+
+Table attendance {
+  attendance_id int [pk, increment]
+  enrollment_id int [not null, ref: > enrollment.enrollment_id]
+  attendance_date date [not null]
+  status_id int [not null, ref: > attendance_status.status_id]
+
+  indexes {
+    (enrollment_id, attendance_date) [unique, note: 'BR-04']
+  }
+}
+
+// ---------- Fees ----------
+Table fee_category {
+  fee_category_id int [pk, increment]
+  name varchar(100) [not null, unique]
+  default_amount decimal(10,2) [not null, note: 'CHECK (default_amount >= 0)']
+}
+
+Table fee_invoice {
+  invoice_id int [pk, increment]
+  enrollment_id int [not null, ref: > enrollment.enrollment_id]
+  fee_category_id int [not null, ref: > fee_category.fee_category_id]
+  billing_month date [not null, note: 'First day of the month. Stops duplicate invoices']
+  amount decimal(10,2) [not null, note: 'Copied from default_amount at creation, never changes (BR-14). CHECK (amount > 0)']
+  due_date date [not null]
+
+  indexes {
+    (enrollment_id, fee_category_id, billing_month) [unique]
+  }
+}
+
+Table payment {
+  payment_id int [pk, increment]
+  invoice_id int [not null, ref: > fee_invoice.invoice_id]
+  amount_paid decimal(10,2) [not null, note: 'CHECK (amount_paid > 0). Trigger checks it does not exceed the balance (BR-07)']
+  paid_date date [not null]
+  method payment_method [not null]
+}
+
+// ---------- Exams and grading ----------
+Table grading_policy {
+  policy_id int [pk, increment]
+  name varchar(100) [not null, unique, note: 'Example: Policy 2026']
+  created_date date [not null]
+}
+
+Table grade_scale {
+  grade_id int [pk, increment]
+  policy_id int [not null, ref: > grading_policy.policy_id]
+  grade_name varchar(5) [not null]
+  min_percent decimal(5,2) [not null]
+  max_percent decimal(5,2) [not null, note: 'CHECK (min_percent <= max_percent). EXCLUDE constraint stops overlapping ranges in one policy']
+
+  indexes {
+    (policy_id, grade_name) [unique]
+  }
+}
+
+Table exam {
+  exam_id int [pk, increment]
+  name varchar(100) [not null]
+  exam_type varchar(30) [note: 'Monthly, Midterm, Final']
+  session_id int [not null, ref: > academic_session.session_id]
+  class_id int [not null, ref: > class.class_id]
+  policy_id int [not null, ref: > grading_policy.policy_id, note: 'BR-13: grading policy fixed when exam is created']
+
+  indexes {
+    (session_id, class_id, name) [unique]
+  }
+}
+
+Table exam_subject {
+  exam_subject_id int [pk, increment]
+  exam_id int [not null, ref: > exam.exam_id]
+  subject_id int [not null, ref: > subject.subject_id]
+  total_marks int [not null, note: 'CHECK (total_marks > 0)']
+
+  indexes {
+    (exam_id, subject_id) [unique]
+  }
+}
+
+Table result {
+  result_id int [pk, increment]
+  exam_subject_id int [not null, ref: > exam_subject.exam_subject_id]
+  enrollment_id int [not null, ref: > enrollment.enrollment_id]
+  marks_obtained decimal(6,2) [note: 'NULL when the student was absent']
+  is_absent boolean [not null, default: false]
+
+  indexes {
+    (exam_subject_id, enrollment_id) [unique]
+  }
+}
+
+// ---------- Audit ----------
+Table audit_log {
+  audit_id bigint [pk, increment]
+  user_id int [not null, ref: > app_user.user_id, note: 'NOT NULL so a missing user fails loudly']
+  table_name varchar(50) [not null]
+  record_id int [not null]
+  action audit_action [not null]
+  old_values jsonb
+  new_values jsonb
+  changed_at timestamp [not null, default: `now()`]
+}
+
+// ---------- Rules DBML cannot draw (do these in schema.sql, triggers.sql) ----------
+// 1. school_profile: CHECK (id = 1)                                   (BR-01)
+// 2. grade_scale: EXCLUDE USING gist on (policy_id, numrange)         (no overlapping grade ranges)
+// 3. payment: BEFORE INSERT trigger. Lock the invoice row (FOR UPDATE),
+//    compare amount_paid with invoice amount minus earlier payments.   (BR-07)
+// 4. result: BEFORE INSERT/UPDATE trigger. Check that
+//    a) the enrollment belongs to the exam's class and session
+//    b) marks_obtained is between 0 and exam_subject.total_marks
+//    c) if is_absent then marks_obtained is NULL                      (BR-05, BR-12)
+// 5. payment and result: AFTER INSERT/UPDATE/DELETE audit trigger.
+//    It reads the user id from current_setting('app.user_id').        (BR-10)
+// 6. audit_log: BEFORE UPDATE/DELETE trigger that raises an error.     (FR-09.5)
+// 7. Teacher permissions (BR-08) and inactive accounts (BR-09) are checked in Flask.
