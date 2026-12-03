@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Welcome, {{ session.username }}</h1>
+<p>You are logged in as <b>{{ session.role }}</b>.</p>
+
+<div class="card"><b>{{ counts.students }}</b>Students</div>
+<div class="card"><b>{{ counts.teachers }}</b>Teachers</div>
+<div class="card"><b>{{ counts.sections }}</b>Sections</div>
+{% endblock %}

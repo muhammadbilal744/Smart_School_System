@@ -19,7 +19,7 @@ def get_connection():
 
 
 def query_all(sql, params=None):
-    """Run a SELECT and return all rows.
+    """Run a SELECT and return all rows (a list).
     Always pass user input through params (never join it into the sql text),
     so nobody can inject their own SQL."""
     conn = get_connection()
@@ -29,3 +29,9 @@ def query_all(sql, params=None):
             return cur.fetchall()
     finally:
         conn.close()
+
+
+def query_one(sql, params=None):
+    """Run a SELECT and return the first row, or None if there is no row."""
+    rows = query_all(sql, params)
+    return rows[0] if rows else None
