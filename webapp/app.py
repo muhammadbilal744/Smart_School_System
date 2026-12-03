@@ -1,9 +1,8 @@
 # app.py - Flask application (slice 3: students list with search, add and edit)
 import os
 from functools import wraps
-
-import psycopg2
-from psycopg2 import errors
+import psycopg2  # pyright: ignore[reportMissingModuleSource]
+from psycopg2 import errors  # pyright: ignore[reportMissingModuleSource]
 from flask import (Flask, render_template, request, redirect, url_for,
                    session, flash, abort)
 from werkzeug.security import check_password_hash
