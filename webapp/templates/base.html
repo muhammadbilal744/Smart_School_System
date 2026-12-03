@@ -4,37 +4,28 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}School Management System{% endblock %}</title>
-    <style>
-        body  { font-family: Arial, sans-serif; margin: 0; background: #f4f6f8; color: #222; }
-        nav   { background: #1f3864; color: #fff; padding: 12px 24px;
-                display: flex; justify-content: space-between; align-items: center; }
-        nav a { color: #fff; margin-right: 16px; text-decoration: none; }
-        main  { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
-        table { border-collapse: collapse; width: 100%; background: #fff; }
-        th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
-        th    { background: #e9eef5; }
-        .error { background: #fde8e8; border: 1px solid #f5b5b5; padding: 10px; margin-bottom: 12px; }
-        .card { background: #fff; border: 1px solid #ddd; padding: 16px 24px;
-                display: inline-block; margin: 0 12px 12px 0; }
-        .card b { font-size: 28px; display: block; }
-        input { padding: 8px; margin: 4px 0 12px; width: 260px; }
-        button { padding: 8px 20px; }
-    </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
 {% if session.user_id %}
-<nav>
-    <div>
-        <a href="{{ url_for('dashboard') }}">Dashboard</a>
-        <a href="{{ url_for('students') }}">Students</a>
+<nav class="navbar">
+    <div class="nav-left">
+        <span class="brand">School System</span>
+        <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' }}">Dashboard</a>
+        <a href="{{ url_for('students') }}" class="{{ 'active' if request.endpoint in ('students', 'add_student', 'edit_student') }}">Students</a>
     </div>
-    <div>
-        {{ session.username }} ({{ session.role }})
-        <a href="{{ url_for('logout') }}" style="margin-left: 16px;">Logout</a>
+    <div class="nav-right">
+        <span class="user-box">{{ session.username }} <span class="badge">{{ session.role }}</span></span>
+        <a href="{{ url_for('logout') }}">Logout</a>
     </div>
 </nav>
 {% endif %}
 <main>
+    {% with messages = get_flashed_messages() %}
+        {% for message in messages %}
+        <div class="success">{{ message }}</div>
+        {% endfor %}
+    {% endwith %}
     {% block content %}{% endblock %}
 </main>
 </body>

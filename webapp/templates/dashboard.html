@@ -2,9 +2,11 @@
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <h1>Welcome, {{ session.username }}</h1>
-<p>You are logged in as <b>{{ session.role }}</b>.</p>
+<p class="subtitle">You are logged in as {{ session.role }}.</p>
 
-<div class="card"><b>{{ counts.students }}</b>Students</div>
-<div class="card"><b>{{ counts.teachers }}</b>Teachers</div>
-<div class="card"><b>{{ counts.sections }}</b>Sections</div>
+<div class="cards">
+    <div class="card"><div class="number">{{ counts.students }}</div><div class="label">Students</div></div>
+    <div class="card"><div class="number">{{ counts.teachers }}</div><div class="label">Teachers</div></div>
+    <div class="card"><div class="number">{{ counts.sections }}</div><div class="label">Sections</div></div>
+</div>
 {% endblock %}

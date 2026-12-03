@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Add student' if mode == 'add' else 'Edit student' }}{% endblock %}
+{% block content %}
+<h1>{{ 'Add student' if mode == 'add' else 'Edit student' }}</h1>
+<p class="subtitle">
+    {% if mode == 'add' %}
+        The student is enrolled in the chosen section of the current session and gets the next roll number.
+    {% else %}
+        Admission number {{ student.admission_no }} cannot be changed.
+    {% endif %}
+</p>
+
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+
+<form method="post" class="form-card">
+    <div class="form-grid">
+        {% if mode == 'add' %}
+        <div>
+            <label for="admission_no">Admission number *</label>
+            <input type="text" id="admission_no" name="admission_no" value="{{ v.admission_no or '' }}" required>
+        </div>
+        {% endif %}
+        <div>
+            <label for="name">Student name *</label>
+            <input type="text" id="name" name="name" value="{{ v.name or '' }}" required>
+        </div>
+        <div>
+            <label for="father_name">Father name</label>
+            <input type="text" id="father_name" name="father_name" value="{{ v.father_name or '' }}">
+        </div>
+        <div>
+            <label for="dob">Date of birth</label>
+            <input type="date" id="dob" name="dob" value="{{ v.dob or '' }}">
+        </div>
+        <div>
+            <label for="gender">Gender</label>
+            <select id="gender" name="gender">
+                <option value="">-</option>
+                {% for g in genders %}
+                <option value="{{ g }}" {{ 'selected' if v.gender == g }}>{{ g }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="guardian_name">Guardian name</label>
+            <input type="text" id="guardian_name" name="guardian_name" value="{{ v.guardian_name or '' }}">
+        </div>
+        <div>
+            <label for="guardian_phone">Guardian phone</label>
+            <input type="text" id="guardian_phone" name="guardian_phone" value="{{ v.guardian_phone or '' }}">
+        </div>
+        <div>
+            <label for="address">Address</label>
+            <input type="text" id="address" name="address" value="{{ v.address or '' }}">
+        </div>
+        {% if mode == 'add' %}
+        <div>
+            <label for="admission_date">Admission date</label>
+            <input type="date" id="admission_date" name="admission_date" value="{{ v.admission_date or '' }}">
+        </div>
+        <div>
+            <label for="section_id">Class and section *</label>
+            <select id="section_id" name="section_id" required>
+                <option value="">Choose...</option>
+                {% for sec in sections %}
+                <option value="{{ sec.section_id }}" {{ 'selected' if v.section_id == sec.section_id|string }}>
+                    {{ sec.class_name }} - {{ sec.section_name }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        {% else %}
+        <div>
+            <label for="status">Status</label>
+            <select id="status" name="status">
+                {% for st in statuses %}
+                <option value="{{ st }}" {{ 'selected' if v.status == st }}>{{ st }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+    </div>
+
+    <button type="submit" class="btn">Save</button>
+    <a href="{{ url_for('students') }}" class="btn btn-secondary">Cancel</a>
+</form>
+{% endblock %}
