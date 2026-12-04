@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Attendance report{% endblock %}
+{% block content %}
+<h1>Monthly attendance report</h1>
+<p class="subtitle">Present and Late count as attended. Absent and Leave do not.
+    <a href="{{ url_for('attendance') }}">Back to attendance</a></p>
+
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+
+<form method="get" class="toolbar">
+    <div class="search-form">
+        <select name="section_id" required>
+            <option value="">Choose section...</option>
+            {% for sec in sections %}
+            <option value="{{ sec.section_id }}" {{ 'selected' if section_id == sec.section_id|string }}>
+                {{ sec.class_name }} - {{ sec.section_name }}
+            </option>
+            {% endfor %}
+        </select>
+        <input type="month" name="month" value="{{ month }}" required>
+        <button type="submit" class="btn">Show</button>
+    </div>
+</form>
+
+{% if rows is not none %}
+<h2>{{ section.class_name }} - {{ section.section_name }}, {{ month }}</h2>
+<div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>Roll No</th><th>Admission No</th><th>Name</th><th>School days</th><th>Attended</th><th>Attendance %</th></tr>
+        </thead>
+        <tbody>
+            {% for r in rows %}
+            <tr>
+                <td>{{ r.roll_no }}</td>
+                <td>{{ r.admission_no }}</td>
+                <td>{{ r.name }}</td>
+                <td>{{ r.school_days }}</td>
+                <td>{{ r.days_attended }}</td>
+                <td class="{{ 'low' if r.attendance_percent < 75 }}">{{ r.attendance_percent }}%</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6">No attendance is saved for this month.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<p class="hint">Percentages below 75% are shown in red.</p>
+{% endif %}
+{% endblock %}

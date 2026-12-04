@@ -1,8 +1,10 @@
-# app.py - Flask application (slice 3: students list with search, add and edit)
+# app.py - Flask application (slice 4: students, attendance sheet and monthly report)
 import os
+from datetime import date
 from functools import wraps
-import psycopg2  # pyright: ignore[reportMissingModuleSource]
-from psycopg2 import errors  # pyright: ignore[reportMissingModuleSource]
+
+import psycopg2
+from psycopg2 import errors
 from flask import (Flask, render_template, request, redirect, url_for,
                    session, flash, abort)
 from werkzeug.security import check_password_hash
@@ -261,6 +263,151 @@ def edit_student(student_id):
 
     return render_template("student_form.html", mode="edit", error=error, v=values,
                            student=student, sections=[], genders=GENDERS, statuses=STATUSES)
+
+
+# ------------------------------------------------------------
+# Attendance: daily sheet (FR-06.1 to FR-06.4) and monthly report (FR-06.5)
+# ------------------------------------------------------------
+def allowed_sections():
+    """Sections this user may work with.
+    Admin: every section.  Teacher: only the sections assigned to him or her (BR-08)."""
+    if session["role"] == "admin":
+        return section_choices()
+    return query_all(
+        """SELECT DISTINCT sec.section_id, cl.name AS class_name, sec.name AS section_name
+           FROM teaching_assignment ta
+           JOIN section sec ON sec.section_id = ta.section_id
+           JOIN class cl    ON cl.class_id = sec.class_id
+           WHERE ta.teacher_id = %s AND ta.session_id = %s
+           ORDER BY cl.name, sec.name""",
+        (session["teacher_id"], current_session_id()),
+    )
+
+
+def find_section(section_id):
+    """Return the section row if this user may use it, otherwise None."""
+    for sec in allowed_sections():
+        if sec["section_id"] == section_id:
+            return sec
+    return None
+
+
+@app.route("/attendance", methods=["GET", "POST"])
+@role_required("admin", "teacher")
+def attendance():
+    sections = allowed_sections()
+    statuses = query_all("SELECT status_id, name FROM attendance_status ORDER BY status_id")
+    section_id = (request.values.get("section_id") or "").strip()
+    day_text = (request.values.get("day") or date.today().isoformat()).strip()
+
+    error = None
+    section = None
+    sheet = None
+
+    if section_id.isdigit():
+        section = find_section(int(section_id))
+        if section is None:
+            return "You are not assigned to this section.", 403     # BR-08
+
+        try:
+            day = date.fromisoformat(day_text)
+        except ValueError:
+            day = None
+            error = "Please choose a valid date."
+
+        if day is not None and day > date.today():
+            error = "Attendance cannot be marked for a future date."
+
+        if error is None:
+            session_id = current_session_id()
+            # only active students of this section in the current session
+            students_now = query_all(
+                """SELECT e.enrollment_id, e.roll_no, s.name, s.admission_no, a.status_id
+                   FROM enrollment e
+                   JOIN student s ON s.student_id = e.student_id
+                   LEFT JOIN attendance a ON a.enrollment_id = e.enrollment_id
+                                         AND a.attendance_date = %s
+                   WHERE e.section_id = %s AND e.session_id = %s AND s.status = 'Active'
+                   ORDER BY e.roll_no""",
+                (day, int(section_id), session_id),
+            )
+
+            if request.method == "POST":
+                valid_status_ids = {str(st["status_id"]) for st in statuses}
+                chosen = []
+                for stu in students_now:
+                    value = request.form.get(f"status_{stu['enrollment_id']}")
+                    if value not in valid_status_ids:
+                        error = "Please choose a status for every student."
+                        break
+                    chosen.append((stu["enrollment_id"], day, int(value)))
+
+                if error is None:
+                    def work(cur):
+                        for enrollment_id, the_day, status_id in chosen:
+                            # BR-04: one record per student per date.
+                            # If a record already exists, it is corrected instead of duplicated.
+                            cur.execute(
+                                """INSERT INTO attendance (enrollment_id, attendance_date, status_id)
+                                   VALUES (%s, %s, %s)
+                                   ON CONFLICT (enrollment_id, attendance_date)
+                                   DO UPDATE SET status_id = EXCLUDED.status_id""",
+                                (enrollment_id, the_day, status_id),
+                            )
+                    run_in_transaction(work, user_id=session["user_id"])
+                    flash(f"Attendance saved for {section['class_name']} - {section['section_name']} "
+                          f"on {day.isoformat()} ({len(chosen)} students).")
+                    return redirect(url_for("attendance", section_id=section_id, day=day.isoformat()))
+
+            sheet = students_now
+
+    return render_template("attendance.html", sections=sections, statuses=statuses,
+                           section_id=section_id, day=day_text, section=section,
+                           sheet=sheet, error=error,
+                           has_saved=bool(sheet and any(r["status_id"] for r in sheet)))
+
+
+@app.route("/attendance/report")
+@role_required("admin", "teacher")
+def attendance_report():
+    sections = allowed_sections()
+    section_id = (request.args.get("section_id") or "").strip()
+    month = (request.args.get("month") or date.today().strftime("%Y-%m")).strip()
+
+    error = None
+    section = None
+    rows = None
+
+    if section_id.isdigit():
+        section = find_section(int(section_id))
+        if section is None:
+            return "You are not assigned to this section.", 403     # BR-08
+        try:
+            month_start = date.fromisoformat(month + "-01")
+        except ValueError:
+            error = "Please choose a valid month."
+        else:
+            # Present and Late count as attended. Absent and Leave do not.
+            rows = query_all(
+                """SELECT s.admission_no, s.name, e.roll_no,
+                          COUNT(*) AS school_days,
+                          COUNT(*) FILTER (WHERE st.name IN ('Present', 'Late')) AS days_attended,
+                          ROUND(100.0 * COUNT(*) FILTER (WHERE st.name IN ('Present', 'Late'))
+                                / COUNT(*), 1) AS attendance_percent
+                   FROM attendance a
+                   JOIN attendance_status st ON st.status_id = a.status_id
+                   JOIN enrollment e ON e.enrollment_id = a.enrollment_id
+                   JOIN student s    ON s.student_id = e.student_id
+                   WHERE e.section_id = %s
+                     AND a.attendance_date >= %s
+                     AND a.attendance_date < (%s::date + interval '1 month')
+                   GROUP BY e.enrollment_id, s.admission_no, s.name, e.roll_no
+                   ORDER BY e.roll_no""",
+                (int(section_id), month_start, month_start),
+            )
+
+    return render_template("attendance_report.html", sections=sections, section_id=section_id,
+                           month=month, section=section, rows=rows, error=error)
 
 
 if __name__ == "__main__":

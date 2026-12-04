@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Attendance{% endblock %}
+{% block content %}
+<h1>Attendance</h1>
+<p class="subtitle">Choose a section and a date, then mark every student.
+    <a href="{{ url_for('attendance_report') }}">Monthly report</a></p>
+
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+
+{% if not sections %}
+<div class="error">No sections are assigned to you yet. Please contact the administrator.</div>
+{% else %}
+<form method="get" class="toolbar">
+    <div class="search-form">
+        <select name="section_id" required>
+            <option value="">Choose section...</option>
+            {% for sec in sections %}
+            <option value="{{ sec.section_id }}" {{ 'selected' if section_id == sec.section_id|string }}>
+                {{ sec.class_name }} - {{ sec.section_name }}
+            </option>
+            {% endfor %}
+        </select>
+        <input type="date" name="day" value="{{ day }}" required>
+        <button type="submit" class="btn">Open</button>
+    </div>
+</form>
+{% endif %}
+
+{% if sheet is not none %}
+<h2>{{ section.class_name }} - {{ section.section_name }}, {{ day }}</h2>
+{% if has_saved %}
+<p class="hint">Attendance is already saved for this date. Saving again will correct it.</p>
+{% endif %}
+
+<form method="post">
+    <input type="hidden" name="section_id" value="{{ section_id }}">
+    <input type="hidden" name="day" value="{{ day }}">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Roll No</th><th>Admission No</th><th>Name</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+                {% for r in sheet %}
+                <tr>
+                    <td>{{ r.roll_no }}</td>
+                    <td>{{ r.admission_no }}</td>
+                    <td>{{ r.name }}</td>
+                    <td class="radio-group">
+                        {% for st in statuses %}
+                        <label>
+                            <input type="radio" name="status_{{ r.enrollment_id }}" value="{{ st.status_id }}"
+                                   {{ 'checked' if (r.status_id == st.status_id) or (not r.status_id and st.name == 'Present') }}>
+                            {{ st.name }}
+                        </label>
+                        {% endfor %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4">No active students in this section.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if sheet %}
+    <p><button type="submit" class="btn">Save attendance</button></p>
+    {% endif %}
+</form>
+{% endif %}
+{% endblock %}

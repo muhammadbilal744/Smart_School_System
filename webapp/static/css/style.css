@@ -103,7 +103,7 @@ tbody tr:hover { background: #eef4fb; }
 .login-box h2 { font-size: 16px; text-align: center; color: var(--muted); font-weight: 400; margin: 0 0 20px; }
 
 label { font-size: 14px; font-weight: 600; }
-input[type="text"], input[type="password"], input[type="date"], select {
+input[type="text"], input[type="password"], input[type="date"], input[type="month"], select {
     width: 100%;
     padding: 10px 12px;
     margin: 4px 0 16px;
@@ -176,3 +176,10 @@ a.btn { display: inline-block; text-decoration: none; }
     gap: 0 20px;
     margin-bottom: 8px;
 }
+
+/* ---------- attendance ---------- */
+.radio-group label { font-weight: 400; margin-right: 14px; white-space: nowrap; cursor: pointer; }
+.radio-group input[type="radio"] { margin-right: 4px; }
+.hint { color: var(--muted); font-size: 14px; margin: 8px 0 12px; }
+.low { color: #b91c1c; font-weight: 600; }
+h2 { color: var(--primary); font-size: 20px; margin: 20px 0 8px; }
