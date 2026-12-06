@@ -1,4 +1,4 @@
-# app.py - Flask application (slice 5: students, attendance, fees, audit log)
+# app.py - Flask application (slice 6: students, attendance, fees, exams, marks, results, audit log)
 import os
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -653,6 +653,327 @@ def fees_report():
     total_due = sum(r["balance"] for r in defaulters)
     return render_template("fees_report.html", summary=summary, defaulters=defaulters,
                            total_due=total_due, month=month)
+
+
+# ------------------------------------------------------------
+# Exams (admin), marks entry (teacher or admin) and results (FR-08)
+# Grades are never stored. They are worked out from the grading policy that is
+# linked to the exam, so old exams keep their old grading (BR-11, BR-13).
+# ------------------------------------------------------------
+EXAM_TYPES = ["Monthly", "Midterm", "Final"]
+
+
+def parse_marks(text, total):
+    """Return a Decimal from 0 to total with at most 2 decimals, or None."""
+    try:
+        value = Decimal((text or "").strip())
+    except InvalidOperation:
+        return None
+    if (not value.is_finite() or value < 0 or value > total
+            or value != value.quantize(Decimal("0.01"))):
+        return None
+    return value
+
+
+def current_exams(session_id):
+    return query_all(
+        """SELECT x.exam_id, x.name, x.class_id, cl.name AS class_name
+           FROM exam x JOIN class cl ON cl.class_id = x.class_id
+           WHERE x.session_id = %s ORDER BY cl.name, x.name""", (session_id,))
+
+
+def allowed_assignments(session_id):
+    """(section, subject) pairs this user may enter marks for.
+    Admin: every assignment.  Teacher: only his or her own (BR-08)."""
+    sql = """SELECT DISTINCT sec.section_id, sec.class_id, sub.subject_id,
+                    cl.name AS class_name, sec.name AS section_name, sub.name AS subject_name
+             FROM teaching_assignment ta
+             JOIN section sec ON sec.section_id = ta.section_id
+             JOIN class cl    ON cl.class_id = sec.class_id
+             JOIN subject sub ON sub.subject_id = ta.subject_id
+             WHERE ta.session_id = %s"""
+    params = [session_id]
+    if session["role"] == "teacher":
+        sql += " AND ta.teacher_id = %s"
+        params.append(session["teacher_id"])
+    return query_all(sql + " ORDER BY cl.name, sec.name, sub.name", params)
+
+
+@app.route("/exams")
+@role_required("admin")
+def exams():
+    rows = query_all(
+        """SELECT x.exam_id, x.name, x.exam_type, cl.name AS class_name, ses.name AS session_name,
+                  gp.name AS policy_name, COUNT(es.exam_subject_id) AS subjects,
+                  COALESCE(SUM(es.total_marks), 0) AS total_marks
+           FROM exam x
+           JOIN class cl            ON cl.class_id = x.class_id
+           JOIN academic_session ses ON ses.session_id = x.session_id
+           JOIN grading_policy gp   ON gp.policy_id = x.policy_id
+           LEFT JOIN exam_subject es ON es.exam_id = x.exam_id
+           GROUP BY x.exam_id, x.name, x.exam_type, cl.name, ses.name, ses.start_date, gp.name
+           ORDER BY ses.start_date DESC, cl.name, x.name""")
+    return render_template("exams.html", exams=rows)
+
+
+@app.route("/exams/create", methods=["GET", "POST"])
+@role_required("admin")
+def create_exam():
+    classes = query_all("SELECT class_id, name FROM class ORDER BY name")
+    policies = query_all("SELECT policy_id, name FROM grading_policy ORDER BY created_date DESC, policy_id DESC")
+    subjects = query_all("SELECT subject_id, name FROM subject ORDER BY subject_id")
+    error = None
+    values = request.form if request.method == "POST" else {}
+
+    if request.method == "POST":
+        name = (values.get("name") or "").strip()
+        exam_type = clean(values.get("exam_type"))
+        class_id = (values.get("class_id") or "").strip()
+        policy_id = (values.get("policy_id") or "").strip()
+        session_id = current_session_id()
+
+        chosen = []                      # (subject_id, total_marks)
+        for sub in subjects:
+            if values.get(f"subject_{sub['subject_id']}"):
+                total = (values.get(f"total_{sub['subject_id']}") or "").strip()
+                if not total.isdigit() or int(total) <= 0:
+                    error = f"Total marks of {sub['name']} must be a whole number above 0."
+                    break
+                chosen.append((sub["subject_id"], int(total)))
+
+        if error is None:
+            if not name or not class_id.isdigit() or not policy_id.isdigit():
+                error = "Exam name, class and grading policy are required."
+            elif exam_type and exam_type not in EXAM_TYPES:
+                error = "Please choose a valid exam type."
+            elif not chosen:
+                error = "Choose at least one subject."
+            elif session_id is None:
+                error = "There is no academic session yet. Create one first."
+
+        if error is None:
+            def work(cur):
+                cur.execute(
+                    """INSERT INTO exam (name, exam_type, session_id, class_id, policy_id)
+                       VALUES (%s, %s, %s, %s, %s) RETURNING exam_id""",
+                    (name, exam_type, session_id, int(class_id), int(policy_id)))
+                new_id = cur.fetchone()["exam_id"]
+                for subject_id, total in chosen:
+                    cur.execute(
+                        "INSERT INTO exam_subject (exam_id, subject_id, total_marks) VALUES (%s, %s, %s)",
+                        (new_id, subject_id, total))
+            try:
+                run_in_transaction(work, user_id=session["user_id"])
+                flash(f"Exam {name} was created with {len(chosen)} subjects.")
+                return redirect(url_for("exams"))
+            except errors.UniqueViolation:
+                error = "An exam with this name already exists for this class in this session."
+            except errors.ForeignKeyViolation:
+                error = "Please choose a valid class and grading policy."
+
+    return render_template("exam_create.html", classes=classes, policies=policies,
+                           subjects=subjects, types=EXAM_TYPES, error=error, v=values)
+
+
+@app.route("/marks", methods=["GET", "POST"])
+@role_required("admin", "teacher")
+def marks():
+    session_id = current_session_id()
+    assignments = allowed_assignments(session_id)
+    exam_list = current_exams(session_id)
+    chosen = (request.values.get("assignment") or "").strip()
+    exam_id = (request.values.get("exam_id") or "").strip()
+
+    error = None
+    sheet = None
+    match = None
+    es = None
+    posted = request.form if request.method == "POST" else {}
+
+    if chosen and exam_id.isdigit():
+        match = next((a for a in assignments
+                      if f"{a['section_id']}-{a['subject_id']}" == chosen), None)
+        if match is None:
+            return "You are not assigned to this section and subject.", 403     # BR-08
+
+        exam = query_one("SELECT exam_id, name, class_id, session_id FROM exam WHERE exam_id = %s",
+                         (int(exam_id),))
+        if exam is None or exam["session_id"] != session_id or exam["class_id"] != match["class_id"]:
+            error = "This exam is not for the class of the chosen section."
+        else:
+            es = query_one("""SELECT exam_subject_id, total_marks FROM exam_subject
+                              WHERE exam_id = %s AND subject_id = %s""",
+                           (exam["exam_id"], match["subject_id"]))
+            if es is None:
+                error = f"This exam has no {match['subject_name']} paper. Ask the administrator to add it."
+
+        if error is None:
+            sheet = query_all(
+                """SELECT e.enrollment_id, e.roll_no, s.name, s.admission_no,
+                          r.result_id, r.marks_obtained, r.is_absent
+                   FROM enrollment e
+                   JOIN student s ON s.student_id = e.student_id
+                   LEFT JOIN result r ON r.enrollment_id = e.enrollment_id
+                                     AND r.exam_subject_id = %s
+                   WHERE e.section_id = %s AND e.session_id = %s AND s.status = 'Active'
+                   ORDER BY e.roll_no""",
+                (es["exam_subject_id"], match["section_id"], session_id))
+
+            if request.method == "POST":
+                total = es["total_marks"]
+                changes = []
+                problems = []
+                for stu in sheet:
+                    eid = stu["enrollment_id"]
+                    absent = request.form.get(f"absent_{eid}") == "on"
+                    text = (request.form.get(f"marks_{eid}") or "").strip()
+                    if absent:
+                        new_marks, new_absent = None, True
+                    elif text == "":
+                        continue                      # nothing entered: leave as it is
+                    else:
+                        new_marks = parse_marks(text, total)
+                        if new_marks is None:
+                            problems.append(f"{stu['name']}: marks must be from 0 to {total}")
+                            continue
+                        new_absent = False
+                    # write only what really changed, so the audit log stays clean
+                    if (stu["result_id"] is None or stu["is_absent"] != new_absent
+                            or stu["marks_obtained"] != new_marks):
+                        changes.append((es["exam_subject_id"], eid, new_marks, new_absent))
+
+                if problems:
+                    error = "Nothing was saved. " + "; ".join(problems) + "."
+                elif not changes:
+                    flash("There were no changes to save.")
+                    return redirect(url_for("marks", assignment=chosen, exam_id=exam_id))
+                else:
+                    def work(cur):
+                        for exam_subject_id, eid, m, a in changes:
+                            cur.execute(
+                                """INSERT INTO result (exam_subject_id, enrollment_id, marks_obtained, is_absent)
+                                   VALUES (%s, %s, %s, %s)
+                                   ON CONFLICT (exam_subject_id, enrollment_id)
+                                   DO UPDATE SET marks_obtained = EXCLUDED.marks_obtained,
+                                                 is_absent = EXCLUDED.is_absent""",
+                                (exam_subject_id, eid, m, a))
+                    try:
+                        run_in_transaction(work, user_id=session["user_id"])
+                        flash(f"Marks saved for {len(changes)} students.")
+                        return redirect(url_for("marks", assignment=chosen, exam_id=exam_id))
+                    except errors.RaiseException as e:
+                        error = "Nothing was saved. " + e.diag.message_primary   # database trigger (BR-05, BR-12)
+                    except (errors.CheckViolation, psycopg2.DataError):
+                        error = "Nothing was saved. Please check the marks."
+
+    return render_template("marks.html", assignments=assignments, exams=exam_list,
+                           chosen=chosen, exam_id=exam_id, match=match, es=es,
+                           sheet=sheet, posted=posted, error=error)
+
+
+@app.route("/results")
+@role_required("admin", "teacher")
+def results():
+    session_id = current_session_id()
+    sections = allowed_sections()
+    exam_list = current_exams(session_id)
+    exam_id = (request.args.get("exam_id") or "").strip()
+    section_id = (request.args.get("section_id") or "").strip()
+
+    error = None
+    rows = None
+    section = None
+    exam = None
+    subject_count = 0
+
+    if exam_id.isdigit() and section_id.isdigit():
+        section = find_section(int(section_id))
+        if section is None:
+            return "You are not assigned to this section.", 403                # BR-08
+        exam = query_one("SELECT exam_id, name, class_id, session_id FROM exam WHERE exam_id = %s",
+                         (int(exam_id),))
+        sec_row = query_one("SELECT class_id FROM section WHERE section_id = %s", (section["section_id"],))
+        if exam is None or exam["session_id"] != session_id or exam["class_id"] != sec_row["class_id"]:
+            error = "This exam is not for the class of the chosen section."
+            exam = None
+        else:
+            subject_count = query_one("SELECT count(*) AS n FROM exam_subject WHERE exam_id = %s",
+                                      (exam["exam_id"],))["n"]
+            rows = query_all(
+                """SELECT e.enrollment_id, e.roll_no, s.name, s.admission_no,
+                          r.marks_obtained, r.total_marks, r.percentage, r.grade, r.position, r.papers
+                   FROM enrollment e
+                   JOIN student s ON s.student_id = e.student_id
+                   LEFT JOIN (
+                       SELECT t.enrollment_id, t.marks_obtained, t.total_marks, t.percentage, t.grade,
+                              RANK() OVER (ORDER BY t.percentage DESC) AS position,
+                              (SELECT count(*) FROM result r2
+                               JOIN exam_subject es2 ON es2.exam_subject_id = r2.exam_subject_id
+                               WHERE r2.enrollment_id = t.enrollment_id
+                                 AND es2.exam_id = t.exam_id) AS papers
+                       FROM v_student_result t
+                       WHERE t.exam_id = %s
+                   ) r ON r.enrollment_id = e.enrollment_id
+                   WHERE e.section_id = %s AND e.session_id = %s AND s.status = 'Active'
+                   ORDER BY r.position NULLS LAST, e.roll_no""",
+                (exam["exam_id"], section["section_id"], session_id))
+
+    return render_template("results.html", sections=sections, exams=exam_list,
+                           exam_id=exam_id, section_id=section_id, section=section,
+                           exam=exam, rows=rows, subject_count=subject_count, error=error)
+
+
+@app.route("/results/card")
+@role_required("admin", "teacher")
+def result_card():
+    exam_id = (request.args.get("exam_id") or "").strip()
+    enrollment_id = (request.args.get("enrollment_id") or "").strip()
+    if not exam_id.isdigit() or not enrollment_id.isdigit():
+        abort(404)
+
+    enr = query_one(
+        """SELECT e.enrollment_id, e.section_id, e.roll_no, sec.class_id,
+                  s.name AS student_name, s.admission_no,
+                  cl.name AS class_name, sec.name AS section_name
+           FROM enrollment e
+           JOIN student s   ON s.student_id = e.student_id
+           JOIN section sec ON sec.section_id = e.section_id
+           JOIN class cl    ON cl.class_id = sec.class_id
+           WHERE e.enrollment_id = %s""", (int(enrollment_id),))
+    if enr is None:
+        abort(404)
+    if find_section(enr["section_id"]) is None:
+        return "You are not assigned to this section.", 403                    # BR-08
+
+    exam = query_one(
+        """SELECT x.exam_id, x.name, x.class_id, gp.policy_id, gp.name AS policy_name
+           FROM exam x JOIN grading_policy gp ON gp.policy_id = x.policy_id
+           WHERE x.exam_id = %s""", (int(exam_id),))
+    if exam is None or exam["class_id"] != enr["class_id"]:
+        abort(404)
+
+    lines = query_all(
+        """SELECT sub.name AS subject, es.total_marks, r.marks_obtained, r.is_absent, g.grade_name AS grade
+           FROM exam_subject es
+           JOIN subject sub ON sub.subject_id = es.subject_id
+           LEFT JOIN result r ON r.exam_subject_id = es.exam_subject_id AND r.enrollment_id = %s
+           LEFT JOIN grade_scale g ON g.policy_id = %s
+                                  AND r.marks_obtained IS NOT NULL
+                                  AND ROUND(100.0 * r.marks_obtained / es.total_marks, 2)
+                                      BETWEEN g.min_percent AND g.max_percent
+           WHERE es.exam_id = %s
+           ORDER BY sub.subject_id""",
+        (enr["enrollment_id"], exam["policy_id"], exam["exam_id"]))
+    overall = query_one(
+        """SELECT * FROM (
+               SELECT enrollment_id, marks_obtained, total_marks, percentage, grade,
+                      RANK() OVER (ORDER BY percentage DESC) AS position
+               FROM v_student_result WHERE exam_id = %s
+           ) ranked WHERE enrollment_id = %s""", (exam["exam_id"], enr["enrollment_id"]))
+    entered = sum(1 for ln in lines if ln["marks_obtained"] is not None or ln["is_absent"])
+    school = query_one("SELECT name, address FROM school_profile")
+    return render_template("result_card.html", enr=enr, exam=exam, lines=lines, overall=overall,
+                           entered=entered, school=school)
 
 
 # ------------------------------------------------------------
