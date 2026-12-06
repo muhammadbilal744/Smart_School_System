@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Exams{% endblock %}
+{% block content %}
+<h1>Exams ({{ exams|length }})</h1>
+<p class="subtitle">Each exam belongs to one class and one session, and uses one grading policy.</p>
+
+<div class="toolbar">
+    <span></span>
+    <a href="{{ url_for('create_exam') }}" class="btn">+ Create exam</a>
+</div>
+
+<div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>#</th><th>Exam</th><th>Type</th><th>Class</th><th>Session</th>
+                <th>Grading policy</th><th class="right">Subjects</th><th class="right">Total marks</th></tr>
+        </thead>
+        <tbody>
+            {% for x in exams %}
+            <tr>
+                <td>{{ x.exam_id }}</td>
+                <td>{{ x.name }}</td>
+                <td>{{ x.exam_type or '-' }}</td>
+                <td>{{ x.class_name }}</td>
+                <td>{{ x.session_name }}</td>
+                <td>{{ x.policy_name }}</td>
+                <td class="right">{{ x.subjects }}</td>
+                <td class="right">{{ x.total_marks }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8">No exams yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

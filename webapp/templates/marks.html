@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Marks entry{% endblock %}
+{% block content %}
+<h1>Marks entry</h1>
+<p class="subtitle">Choose an exam and one of your classes and subjects, then enter the marks.
+    Tick Absent if the student did not sit the paper.</p>
+
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+
+{% if not assignments %}
+<div class="error">No classes and subjects are assigned to you yet. Please contact the administrator.</div>
+{% else %}
+<form method="get" class="toolbar">
+    <div class="search-form">
+        <select name="exam_id" required>
+            <option value="">Choose exam...</option>
+            {% for x in exams %}
+            <option value="{{ x.exam_id }}" {{ 'selected' if exam_id == x.exam_id|string }}>{{ x.class_name }} - {{ x.name }}</option>
+            {% endfor %}
+        </select>
+        <select name="assignment" required>
+            <option value="">Choose class and subject...</option>
+            {% for a in assignments %}
+            {% set key = a.section_id ~ '-' ~ a.subject_id %}
+            <option value="{{ key }}" {{ 'selected' if chosen == key }}>
+                {{ a.class_name }} - {{ a.section_name }}, {{ a.subject_name }}
+            </option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn">Open</button>
+    </div>
+</form>
+{% endif %}
+
+{% if sheet is not none %}
+<h2>{{ match.class_name }} - {{ match.section_name }}, {{ match.subject_name }} (total marks {{ es.total_marks }})</h2>
+
+<form method="post">
+    <input type="hidden" name="assignment" value="{{ chosen }}">
+    <input type="hidden" name="exam_id" value="{{ exam_id }}">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Roll No</th><th>Admission No</th><th>Name</th><th>Marks</th><th>Absent</th></tr>
+            </thead>
+            <tbody>
+                {% for r in sheet %}
+                {% set mk = 'marks_' ~ r.enrollment_id %}
+                {% set ab = 'absent_' ~ r.enrollment_id %}
+                <tr>
+                    <td>{{ r.roll_no }}</td>
+                    <td>{{ r.admission_no }}</td>
+                    <td>{{ r.name }}</td>
+                    <td>
+                        <input type="text" class="marks-input" name="{{ mk }}"
+                               value="{% if posted %}{{ posted.get(mk, '') }}{% elif r.marks_obtained is not none %}{{ r.marks_obtained }}{% endif %}">
+                    </td>
+                    <td>
+                        <input type="checkbox" name="{{ ab }}"
+                               {% if posted %}{{ 'checked' if posted.get(ab) == 'on' }}{% else %}{{ 'checked' if r.is_absent }}{% endif %}>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5">No active students in this section.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if sheet %}
+    <p><button type="submit" class="btn">Save marks</button></p>
+    {% endif %}
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Result card{% endblock %}
+{% block content %}
+<div class="receipt" style="max-width: 640px;">
+    <h2 style="text-align:center; margin-top:0;">{{ school.name if school else 'School' }}</h2>
+    {% if school and school.address %}<p style="text-align:center; margin:0;">{{ school.address }}</p>{% endif %}
+    <h3 style="text-align:center;">Result Card: {{ exam.name }}</h3>
+
+    <div class="kv" style="margin-bottom: 16px;">
+        <b>Student</b><span>{{ enr.student_name }} ({{ enr.admission_no }})</span>
+        <b>Class</b><span>{{ enr.class_name }} - {{ enr.section_name }}, roll no {{ enr.roll_no }}</span>
+        <b>Grading policy</b><span>{{ exam.policy_name }}</span>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Subject</th><th class="right">Total</th><th class="right">Obtained</th><th>Grade</th></tr></thead>
+            <tbody>
+                {% for ln in lines %}
+                <tr>
+                    <td>{{ ln.subject }}</td>
+                    <td class="right">{{ ln.total_marks }}</td>
+                    <td class="right">
+                        {% if ln.is_absent %}Absent
+                        {% elif ln.marks_obtained is not none %}{{ ln.marks_obtained }}
+                        {% else %}-{% endif %}
+                    </td>
+                    <td>{{ ln.grade or '-' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if overall %}
+    <div class="kv" style="margin-top: 16px;">
+        <b>Total</b><span>{{ overall.marks_obtained }} / {{ overall.total_marks }}</span>
+        <b>Percentage</b><span>{{ overall.percentage }}%</span>
+        <b>Grade</b><span><strong>{{ overall.grade or '-' }}</strong></span>
+        <b>Position in class</b><span>{{ overall.position }}</span>
+    </div>
+    {% endif %}
+    {% if entered < lines|length %}
+    <p class="hint">Marks are not entered for every subject yet, so this result is not final.</p>
+    {% endif %}
+</div>
+<p class="no-print" style="text-align:center; margin-top:16px;">
+    <button type="button" class="btn" onclick="window.print()">Print</button>
+    <a href="{{ url_for('results', exam_id=exam.exam_id, section_id=enr.section_id) }}" class="btn btn-secondary">Back</a>
+</p>
+{% endblock %}

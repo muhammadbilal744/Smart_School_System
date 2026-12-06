@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Create exam{% endblock %}
+{% block content %}
+<h1>Create exam</h1>
+<p class="subtitle">The exam is created for the current session. Tick the subjects that are in the exam and
+    set the total marks of each. The grading policy is fixed when the exam is created.</p>
+
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+
+<form method="post" class="form-card">
+    <div class="form-grid">
+        <div>
+            <label for="name">Exam name *</label>
+            <input type="text" id="name" name="name" value="{{ v.get('name') or '' }}" required>
+        </div>
+        <div>
+            <label for="exam_type">Type</label>
+            <select id="exam_type" name="exam_type">
+                <option value="">-</option>
+                {% for t in types %}
+                <option value="{{ t }}" {{ 'selected' if v.get('exam_type') == t }}>{{ t }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="class_id">Class *</label>
+            <select id="class_id" name="class_id" required>
+                <option value="">Choose...</option>
+                {% for c in classes %}
+                <option value="{{ c.class_id }}" {{ 'selected' if v.get('class_id') == c.class_id|string }}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="policy_id">Grading policy *</label>
+            <select id="policy_id" name="policy_id" required>
+                <option value="">Choose...</option>
+                {% for p in policies %}
+                <option value="{{ p.policy_id }}" {{ 'selected' if v.get('policy_id') == p.policy_id|string }}>{{ p.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+
+    <h2>Subjects and total marks</h2>
+    <div class="table-wrap" style="margin-bottom: 16px;">
+        <table>
+            <thead><tr><th>In exam</th><th>Subject</th><th>Total marks</th></tr></thead>
+            <tbody>
+                {% for s in subjects %}
+                <tr>
+                    <td><input type="checkbox" name="subject_{{ s.subject_id }}" value="1"
+                               {{ 'checked' if v.get('subject_' ~ s.subject_id) }}></td>
+                    <td>{{ s.name }}</td>
+                    <td><input type="text" class="marks-input" name="total_{{ s.subject_id }}"
+                               value="{{ v.get('total_' ~ s.subject_id) or 100 }}"></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <button type="submit" class="btn">Create exam</button>
+    <a href="{{ url_for('exams') }}" class="btn btn-secondary">Cancel</a>
+</form>
+{% endblock %}

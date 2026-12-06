@@ -15,6 +15,11 @@
         <a href="{{ url_for('students') }}" class="{{ 'active' if request.endpoint in ('students', 'add_student', 'edit_student') }}">Students</a>
         <a href="{{ url_for('attendance') }}" class="{{ 'active' if request.endpoint in ('attendance', 'attendance_report') }}">Attendance</a>
         {% if session.role == 'admin' %}
+        <a href="{{ url_for('exams') }}" class="{{ 'active' if request.endpoint in ('exams', 'create_exam') }}">Exams</a>
+        {% endif %}
+        <a href="{{ url_for('marks') }}" class="{{ 'active' if request.endpoint == 'marks' }}">Marks</a>
+        <a href="{{ url_for('results') }}" class="{{ 'active' if request.endpoint in ('results', 'result_card') }}">Results</a>
+        {% if session.role == 'admin' %}
         <a href="{{ url_for('fees') }}" class="{{ 'active' if request.endpoint in ('fees', 'generate_invoices', 'invoice_detail', 'fees_report', 'receipt') }}">Fees</a>
         <a href="{{ url_for('audit') }}" class="{{ 'active' if request.endpoint == 'audit' }}">Audit log</a>
         {% endif %}
