@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<h1>Audit log</h1>
+<p class="subtitle">The last 50 changes to payments and results. These rows are written by database
+    triggers and cannot be edited or deleted.</p>
+
+<div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>#</th><th>When</th><th>User</th><th>Table</th><th>Record</th><th>Action</th><th>Old values</th><th>New values</th></tr>
+        </thead>
+        <tbody>
+            {% for a in rows %}
+            <tr>
+                <td>{{ a.audit_id }}</td>
+                <td>{{ a.changed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td>{{ a.username }}</td>
+                <td>{{ a.table_name }}</td>
+                <td>{{ a.record_id }}</td>
+                <td>{{ a.action }}</td>
+                <td class="json">{{ a.old_values|tojson if a.old_values else '-' }}</td>
+                <td class="json">{{ a.new_values|tojson if a.new_values else '-' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8">No changes have been recorded yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

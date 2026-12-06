@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Receipt {{ p.payment_id }}{% endblock %}
+{% block content %}
+<div class="receipt">
+    <h2 style="text-align:center; margin-top:0;">{{ school.name if school else 'School' }}</h2>
+    {% if school and school.address %}<p style="text-align:center; margin:0;">{{ school.address }}</p>{% endif %}
+    <h3 style="text-align:center;">Fee Receipt No. {{ p.payment_id }}</h3>
+    <div class="kv">
+        <b>Date</b><span>{{ p.paid_date }}</span>
+        <b>Student</b><span>{{ p.student_name }} ({{ p.admission_no }})</span>
+        <b>Class</b><span>{{ p.class_name }} - {{ p.section_name }}</span>
+        <b>Fee</b><span>{{ p.fee_category }}, {{ p.billing_month.strftime('%B %Y') }}</span>
+        <b>Invoice amount</b><span>Rs {{ "{:,.2f}".format(p.invoice_amount) }}</span>
+        <b>Amount received</b><span><strong>Rs {{ "{:,.2f}".format(p.amount_paid) }}</strong></span>
+        <b>Method</b><span>{{ p.method.replace('_', ' ') }}</span>
+        <b>Balance now</b><span>Rs {{ "{:,.2f}".format(balance) }}</span>
+    </div>
+</div>
+<p class="no-print" style="text-align:center; margin-top:16px;">
+    <button type="button" class="btn" onclick="window.print()">Print</button>
+    <a href="{{ url_for('invoice_detail', invoice_id=p.invoice_id) }}" class="btn btn-secondary">Back</a>
+</p>
+{% endblock %}

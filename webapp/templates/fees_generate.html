@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Generate invoices{% endblock %}
+{% block content %}
+<h1>Generate invoices</h1>
+<p class="subtitle">One invoice is created for every active enrolled student. The amount is copied from the fee
+    category now and never changes later. Students who already have this invoice are skipped.</p>
+
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+
+<form method="post" class="form-card">
+    <div class="form-grid">
+        <div>
+            <label for="fee_category_id">Fee category *</label>
+            <select id="fee_category_id" name="fee_category_id" required>
+                <option value="">Choose...</option>
+                {% for c in categories %}
+                <option value="{{ c.fee_category_id }}" {{ 'selected' if v.fee_category_id == c.fee_category_id|string }}>
+                    {{ c.name }} (Rs {{ "{:,.2f}".format(c.default_amount) }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="billing_month">Billing month *</label>
+            <input type="month" id="billing_month" name="billing_month" value="{{ v.billing_month or '' }}" required>
+        </div>
+        <div>
+            <label for="due_date">Due date *</label>
+            <input type="date" id="due_date" name="due_date" value="{{ v.due_date or '' }}" required>
+        </div>
+        <div>
+            <label for="section_id">For</label>
+            <select id="section_id" name="section_id">
+                <option value="all">All sections</option>
+                {% for sec in sections %}
+                <option value="{{ sec.section_id }}" {{ 'selected' if v.section_id == sec.section_id|string }}>
+                    {{ sec.class_name }} - {{ sec.section_name }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+    <button type="submit" class="btn">Generate</button>
+    <a href="{{ url_for('fees') }}" class="btn btn-secondary">Cancel</a>
+</form>
+{% endblock %}

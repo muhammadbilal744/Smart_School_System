@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Invoice {{ invoice.invoice_id }}{% endblock %}
+{% block content %}
+<h1>Invoice {{ invoice.invoice_id }}
+    <span class="status status-{{ invoice.status }}">{{ invoice.status }}</span></h1>
+<p class="subtitle"><a href="{{ url_for('fees') }}">Back to invoices</a></p>
+
+<div class="form-card">
+    <div class="kv">
+        <b>Student</b><span>{{ invoice.student_name }} ({{ invoice.admission_no }})</span>
+        <b>Class</b><span>{{ where_is.class_name }} - {{ where_is.section_name }}</span>
+        <b>Fee</b><span>{{ invoice.fee_category }}, {{ invoice.billing_month.strftime('%B %Y') }}</span>
+        <b>Due date</b><span>{{ invoice.due_date }}</span>
+        <b>Invoice amount</b><span>Rs {{ "{:,.2f}".format(invoice.amount) }}</span>
+        <b>Paid so far</b><span>Rs {{ "{:,.2f}".format(invoice.paid) }}</span>
+        <b>Balance</b><span><strong>Rs {{ "{:,.2f}".format(invoice.balance) }}</strong></span>
+    </div>
+</div>
+
+<h2>Record a payment</h2>
+{% if error %}
+<div class="error">{{ error }}</div>
+{% endif %}
+{% if invoice.balance > 0 %}
+<form method="post" class="form-card">
+    <div class="form-grid">
+        <div>
+            <label for="amount_paid">Amount (Rs) *</label>
+            <input type="text" id="amount_paid" name="amount_paid" value="{{ v.amount_paid or '' }}" required>
+        </div>
+        <div>
+            <label for="paid_date">Payment date *</label>
+            <input type="date" id="paid_date" name="paid_date" value="{{ v.paid_date or today }}" required>
+        </div>
+        <div>
+            <label for="method">Method *</label>
+            <select id="method" name="method" required>
+                {% for value, label in methods %}
+                <option value="{{ value }}" {{ 'selected' if v.method == value }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+    <button type="submit" class="btn">Save payment</button>
+</form>
+{% else %}
+<p class="hint">This invoice is fully paid.</p>
+{% endif %}
+
+<h2>Payment history</h2>
+<div class="table-wrap">
+    <table>
+        <thead><tr><th>Receipt no</th><th>Date</th><th>Method</th><th class="right">Amount</th><th></th></tr></thead>
+        <tbody>
+            {% for p in payments %}
+            <tr>
+                <td>{{ p.payment_id }}</td>
+                <td>{{ p.paid_date }}</td>
+                <td>{{ p.method.replace('_', ' ') }}</td>
+                <td class="right">{{ "{:,.2f}".format(p.amount_paid) }}</td>
+                <td><a href="{{ url_for('receipt', payment_id=p.payment_id) }}">Receipt</a></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5">No payments yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

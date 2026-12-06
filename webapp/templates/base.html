@@ -14,6 +14,10 @@
         <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' }}">Dashboard</a>
         <a href="{{ url_for('students') }}" class="{{ 'active' if request.endpoint in ('students', 'add_student', 'edit_student') }}">Students</a>
         <a href="{{ url_for('attendance') }}" class="{{ 'active' if request.endpoint in ('attendance', 'attendance_report') }}">Attendance</a>
+        {% if session.role == 'admin' %}
+        <a href="{{ url_for('fees') }}" class="{{ 'active' if request.endpoint in ('fees', 'generate_invoices', 'invoice_detail', 'fees_report', 'receipt') }}">Fees</a>
+        <a href="{{ url_for('audit') }}" class="{{ 'active' if request.endpoint == 'audit' }}">Audit log</a>
+        {% endif %}
     </div>
     <div class="nav-right">
         <span class="user-box">{{ session.username }} <span class="badge">{{ session.role }}</span></span>

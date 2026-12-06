@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Fees{% endblock %}
+{% block content %}
+<h1>Fee invoices ({{ invoices|length }})</h1>
+<p class="subtitle">Balance and status are calculated from the invoices and payments.
+    <a href="{{ url_for('fees_report') }}">Reports</a></p>
+
+<div class="toolbar">
+    <form method="get" class="search-form">
+        <select name="status">
+            <option value="">All statuses</option>
+            {% for st in ['Unpaid', 'Partial', 'Paid'] %}
+            <option value="{{ st }}" {{ 'selected' if status == st }}>{{ st }}</option>
+            {% endfor %}
+        </select>
+        <input type="month" name="month" value="{{ month }}">
+        <input type="text" name="q" value="{{ q }}" placeholder="Student name or admission no">
+        <button type="submit" class="btn">Filter</button>
+        {% if status or month or q %}<a href="{{ url_for('fees') }}" class="btn btn-secondary">Clear</a>{% endif %}
+    </form>
+    <a href="{{ url_for('generate_invoices') }}" class="btn">+ Generate invoices</a>
+</div>
+
+<div class="cards">
+    <div class="card"><div class="number">{{ "{:,.0f}".format(totals.amount) }}</div><div class="label">Invoiced (Rs)</div></div>
+    <div class="card"><div class="number">{{ "{:,.0f}".format(totals.paid) }}</div><div class="label">Collected (Rs)</div></div>
+    <div class="card"><div class="number">{{ "{:,.0f}".format(totals.balance) }}</div><div class="label">Outstanding (Rs)</div></div>
+</div>
+
+<div class="table-wrap" style="margin-top: 16px;">
+    <table>
+        <thead>
+            <tr>
+                <th>Invoice</th><th>Admission No</th><th>Student</th><th>Fee</th><th>Month</th>
+                <th class="right">Amount</th><th class="right">Paid</th><th class="right">Balance</th>
+                <th>Status</th><th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for i in invoices %}
+            <tr>
+                <td>{{ i.invoice_id }}</td>
+                <td>{{ i.admission_no }}</td>
+                <td>{{ i.student_name }}</td>
+                <td>{{ i.fee_category }}</td>
+                <td>{{ i.billing_month.strftime('%b %Y') }}</td>
+                <td class="right">{{ "{:,.2f}".format(i.amount) }}</td>
+                <td class="right">{{ "{:,.2f}".format(i.paid) }}</td>
+                <td class="right">{{ "{:,.2f}".format(i.balance) }}</td>
+                <td><span class="status status-{{ i.status }}">{{ i.status }}</span></td>
+                <td><a href="{{ url_for('invoice_detail', invoice_id=i.invoice_id) }}">Open</a></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="10">No invoices found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<p class="hint">At most 300 invoices are shown. Use the filters to narrow the list.</p>
+{% endblock %}
