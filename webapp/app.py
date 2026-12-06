@@ -1,6 +1,7 @@
-# app.py - Flask application (slice 4: students, attendance sheet and monthly report)
+# app.py - Flask application (slice 5: students, attendance, fees, audit log)
 import os
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from functools import wraps
 
 import psycopg2
@@ -17,6 +18,7 @@ app.secret_key = os.getenv("SECRET_KEY", "dev-only-change-me")
 
 GENDERS = ["Male", "Female", "Other"]
 STATUSES = ["Active", "Withdrawn", "Transferred"]
+PAYMENT_METHODS = [("Cash", "Cash"), ("Bank_Transfer", "Bank transfer"), ("Cheque", "Cheque")]
 
 
 # ------------------------------------------------------------
@@ -408,6 +410,264 @@ def attendance_report():
 
     return render_template("attendance_report.html", sections=sections, section_id=section_id,
                            month=month, section=section, rows=rows, error=error)
+
+
+# ------------------------------------------------------------
+# Fees: invoice list, generate invoices, payments, receipt, reports (FR-07)
+# Only the administrator does fee work.
+# Balance and status are never stored. They come from the view v_invoice_balance.
+# The rule "a payment must not be more than the balance" (BR-07) is enforced by a
+# trigger in the database. This app only shows the trigger's message.
+# ------------------------------------------------------------
+def parse_amount(text):
+    """Return a Decimal with at most 2 decimals and more than 0, or None."""
+    try:
+        value = Decimal((text or "").strip())
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or value <= 0 or value != value.quantize(Decimal("0.01")):
+        return None
+    return value
+
+
+def month_to_date(text):
+    """'2026-11' -> date(2026, 11, 1). Returns None if the text is not a month."""
+    try:
+        return date.fromisoformat((text or "").strip() + "-01")
+    except ValueError:
+        return None
+
+
+@app.route("/fees")
+@role_required("admin")
+def fees():
+    status = (request.args.get("status") or "").strip()
+    month = (request.args.get("month") or "").strip()
+    q = (request.args.get("q") or "").strip()
+
+    conditions = []
+    params = []
+    if status in ("Unpaid", "Partial", "Paid"):
+        conditions.append("status = %s")
+        params.append(status)
+    if month and month_to_date(month):
+        conditions.append("billing_month = %s")
+        params.append(month_to_date(month))
+    if q:
+        conditions.append("(student_name ILIKE %s OR admission_no ILIKE %s)")
+        params += [f"%{q}%", f"%{q}%"]
+    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+
+    rows = query_all(
+        "SELECT * FROM v_invoice_balance" + where +
+        " ORDER BY billing_month DESC, student_name, invoice_id LIMIT 300",
+        params,
+    )
+    totals = {
+        "amount": sum(r["amount"] for r in rows),
+        "paid": sum(r["paid"] for r in rows),
+        "balance": sum(r["balance"] for r in rows),
+    }
+    return render_template("fees.html", invoices=rows, totals=totals,
+                           status=status, month=month, q=q)
+
+
+@app.route("/fees/generate", methods=["GET", "POST"])
+@role_required("admin")
+def generate_invoices():
+    categories = query_all(
+        "SELECT fee_category_id, name, default_amount FROM fee_category ORDER BY name")
+    sections = section_choices()
+    error = None
+    values = request.form if request.method == "POST" else {}
+
+    if request.method == "POST":
+        category_id = (values.get("fee_category_id") or "").strip()
+        month_start = month_to_date(values.get("billing_month"))
+        due_text = (values.get("due_date") or "").strip()
+        section_text = (values.get("section_id") or "all").strip()
+        session_id = current_session_id()
+
+        try:
+            due_date = date.fromisoformat(due_text)
+        except ValueError:
+            due_date = None
+
+        if not category_id.isdigit() or month_start is None or due_date is None:
+            error = "Please choose a fee category, a month and a due date."
+        elif due_date < month_start:
+            error = "The due date cannot be before the billing month."
+        elif section_text != "all" and not section_text.isdigit():
+            error = "Please choose a valid section."
+        elif session_id is None:
+            error = "There is no academic session yet. Create one first."
+        else:
+            section_filter = "" if section_text == "all" else " AND e.section_id = %s"
+            extra = [] if section_text == "all" else [int(section_text)]
+
+            def work(cur):
+                cur.execute(
+                    """SELECT count(*) AS n FROM enrollment e
+                       JOIN student s ON s.student_id = e.student_id
+                       WHERE e.session_id = %s AND s.status = 'Active'""" + section_filter,
+                    [session_id] + extra)
+                eligible = cur.fetchone()["n"]
+                # The invoice amount is COPIED from the category now (BR-14).
+                # ON CONFLICT DO NOTHING skips invoices that already exist (no duplicates).
+                cur.execute(
+                    """INSERT INTO fee_invoice (enrollment_id, fee_category_id, billing_month, amount, due_date)
+                       SELECT e.enrollment_id, c.fee_category_id, %s, c.default_amount, %s
+                       FROM enrollment e
+                       JOIN student s ON s.student_id = e.student_id
+                       JOIN fee_category c ON c.fee_category_id = %s
+                       WHERE e.session_id = %s AND s.status = 'Active'""" + section_filter + """
+                       ON CONFLICT (enrollment_id, fee_category_id, billing_month) DO NOTHING""",
+                    [month_start, due_date, int(category_id), session_id] + extra)
+                return cur.rowcount, eligible
+
+            try:
+                created, eligible = run_in_transaction(work, user_id=session["user_id"])
+                if eligible == 0:
+                    error = "No active enrolled students were found for this choice."
+                else:
+                    flash(f"{created} invoices created. {eligible - created} already existed.")
+                    return redirect(url_for("fees", month=month_start.strftime("%Y-%m")))
+            except errors.CheckViolation:
+                error = "The fee category amount must be more than 0."
+            except errors.ForeignKeyViolation:
+                error = "The selected fee category does not exist."
+            except psycopg2.DataError:
+                error = "Please check the month and the date."
+
+    return render_template("fees_generate.html", categories=categories, sections=sections,
+                           error=error, v=values)
+
+
+@app.route("/fees/invoice/<int:invoice_id>", methods=["GET", "POST"])
+@role_required("admin")
+def invoice_detail(invoice_id):
+    invoice = query_one("SELECT * FROM v_invoice_balance WHERE invoice_id = %s", (invoice_id,))
+    if invoice is None:
+        abort(404)
+
+    error = None
+    values = {}
+    if request.method == "POST":
+        values = request.form
+        amount = parse_amount(values.get("amount_paid"))
+        method = values.get("method")
+        try:
+            paid_date = date.fromisoformat((values.get("paid_date") or "").strip())
+        except ValueError:
+            paid_date = None
+
+        if amount is None:
+            error = "Please enter an amount above 0 with at most 2 decimals."
+        elif paid_date is None:
+            error = "Please choose a valid payment date."
+        elif paid_date > date.today():
+            error = "The payment date cannot be in the future."
+        elif method not in [m[0] for m in PAYMENT_METHODS]:
+            error = "Please choose a payment method."
+        else:
+            def work(cur):
+                cur.execute(
+                    """INSERT INTO payment (invoice_id, amount_paid, paid_date, method)
+                       VALUES (%s, %s, %s, %s) RETURNING payment_id""",
+                    (invoice_id, amount, paid_date, method))
+                return cur.fetchone()["payment_id"]
+
+            try:
+                payment_id = run_in_transaction(work, user_id=session["user_id"])
+                flash(f"Payment of {amount} recorded. Receipt number {payment_id}.")
+                return redirect(url_for("invoice_detail", invoice_id=invoice_id))
+            except errors.RaiseException as e:
+                # the trigger refused the payment (for example: more than the balance)
+                error = e.diag.message_primary
+            except psycopg2.DataError:
+                error = "Please check the amount and the date."
+
+    where_is = query_one(
+        """SELECT cl.name AS class_name, sec.name AS section_name
+           FROM fee_invoice i
+           JOIN enrollment e ON e.enrollment_id = i.enrollment_id
+           JOIN section sec  ON sec.section_id = e.section_id
+           JOIN class cl     ON cl.class_id = sec.class_id
+           WHERE i.invoice_id = %s""", (invoice_id,))
+    payments = query_all(
+        """SELECT payment_id, amount_paid, paid_date, method
+           FROM payment WHERE invoice_id = %s ORDER BY paid_date, payment_id""", (invoice_id,))
+    return render_template("invoice.html", invoice=invoice, where_is=where_is, payments=payments,
+                           error=error, v=values, methods=PAYMENT_METHODS,
+                           today=date.today().isoformat())
+
+
+@app.route("/payments/<int:payment_id>/receipt")
+@role_required("admin")
+def receipt(payment_id):
+    row = query_one(
+        """SELECT p.payment_id, p.amount_paid, p.paid_date, p.method,
+                  i.invoice_id, i.amount AS invoice_amount, i.billing_month,
+                  c.name AS fee_category, s.name AS student_name, s.admission_no,
+                  cl.name AS class_name, sec.name AS section_name
+           FROM payment p
+           JOIN fee_invoice i  ON i.invoice_id = p.invoice_id
+           JOIN fee_category c ON c.fee_category_id = i.fee_category_id
+           JOIN enrollment e   ON e.enrollment_id = i.enrollment_id
+           JOIN student s      ON s.student_id = e.student_id
+           JOIN section sec    ON sec.section_id = e.section_id
+           JOIN class cl       ON cl.class_id = sec.class_id
+           WHERE p.payment_id = %s""", (payment_id,))
+    if row is None:
+        abort(404)
+    balance = query_one("SELECT balance FROM v_invoice_balance WHERE invoice_id = %s",
+                        (row["invoice_id"],))["balance"]
+    school = query_one("SELECT name, address, phone FROM school_profile")
+    return render_template("receipt.html", p=row, balance=balance, school=school)
+
+
+@app.route("/fees/report")
+@role_required("admin")
+def fees_report():
+    month = (request.args.get("month") or "").strip()
+    summary = query_all(
+        """SELECT i.billing_month, c.name AS fee_category, COUNT(*) AS invoices,
+                  SUM(i.amount) AS invoiced,
+                  COALESCE(SUM(pp.paid), 0) AS collected,
+                  SUM(i.amount) - COALESCE(SUM(pp.paid), 0) AS outstanding
+           FROM fee_invoice i
+           JOIN fee_category c ON c.fee_category_id = i.fee_category_id
+           LEFT JOIN (SELECT invoice_id, SUM(amount_paid) AS paid
+                      FROM payment GROUP BY invoice_id) pp ON pp.invoice_id = i.invoice_id
+           GROUP BY i.billing_month, c.name
+           ORDER BY i.billing_month DESC, c.name""")
+
+    where = " WHERE status <> 'Paid'"
+    params = []
+    if month and month_to_date(month):
+        where += " AND billing_month = %s"
+        params.append(month_to_date(month))
+    defaulters = query_all(
+        "SELECT * FROM v_invoice_balance" + where + " ORDER BY balance DESC, student_name LIMIT 300",
+        params)
+    total_due = sum(r["balance"] for r in defaulters)
+    return render_template("fees_report.html", summary=summary, defaulters=defaulters,
+                           total_due=total_due, month=month)
+
+
+# ------------------------------------------------------------
+# Audit log (FR-09.3, FR-09.4): who changed which payment or result, and when
+# ------------------------------------------------------------
+@app.route("/audit")
+@role_required("admin")
+def audit():
+    rows = query_all(
+        """SELECT a.audit_id, a.changed_at, u.username, a.table_name, a.record_id,
+                  a.action, a.old_values, a.new_values
+           FROM audit_log a
+           JOIN app_user u ON u.user_id = a.user_id
+           ORDER BY a.audit_id DESC LIMIT 50""")
+    return render_template("audit.html", rows=rows)
 
 
 if __name__ == "__main__":
