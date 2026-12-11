@@ -6,7 +6,7 @@
 
 <div class="toolbar">
     <form method="get" class="search-form">
-        <input type="text" name="q" value="{{ q }}" placeholder="Search by name or admission no">
+        <input type="text" name="q" value="{{ q }}" placeholder="Search by name or admission no" data-filter-table="#students-table" autocomplete="off">
         <button type="submit" class="btn">Search</button>
         {% if q %}<a href="{{ url_for('students') }}" class="btn btn-secondary">Clear</a>{% endif %}
     </form>
@@ -16,7 +16,7 @@
 </div>
 
 <div class="table-wrap">
-    <table>
+    <table id="students-table">
         <thead>
             <tr>
                 <th>Admission No</th>

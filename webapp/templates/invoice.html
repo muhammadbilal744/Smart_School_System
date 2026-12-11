@@ -22,7 +22,7 @@
 <div class="error">{{ error }}</div>
 {% endif %}
 {% if invoice.balance > 0 %}
-<form method="post" class="form-card">
+<form method="post" class="form-card" data-confirm="Record a payment of Rs {amount_paid}?">
     <div class="form-grid">
         <div>
             <label for="amount_paid">Amount (Rs) *</label>

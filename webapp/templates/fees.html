@@ -14,7 +14,7 @@
             {% endfor %}
         </select>
         <input type="month" name="month" value="{{ month }}">
-        <input type="text" name="q" value="{{ q }}" placeholder="Student name or admission no">
+        <input type="text" name="q" value="{{ q }}" placeholder="Student name or admission no" data-filter-table="#fees-table" autocomplete="off">
         <button type="submit" class="btn">Filter</button>
         {% if status or month or q %}<a href="{{ url_for('fees') }}" class="btn btn-secondary">Clear</a>{% endif %}
     </form>
@@ -28,7 +28,7 @@
 </div>
 
 <div class="table-wrap" style="margin-top: 16px;">
-    <table>
+    <table id="fees-table">
         <thead>
             <tr>
                 <th>Invoice</th><th>Admission No</th><th>Student</th><th>Fee</th><th>Month</th>

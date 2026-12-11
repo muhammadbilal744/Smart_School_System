@@ -40,8 +40,9 @@
 <form method="post">
     <input type="hidden" name="assignment" value="{{ chosen }}">
     <input type="hidden" name="exam_id" value="{{ exam_id }}">
+    <p id="marks-summary" class="hint"></p>
     <div class="table-wrap">
-        <table>
+        <table id="marks-sheet" data-total="{{ es.total_marks }}">
             <thead>
                 <tr><th>Roll No</th><th>Admission No</th><th>Name</th><th>Marks</th><th>Absent</th></tr>
             </thead>
@@ -73,4 +74,7 @@
     {% endif %}
 </form>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/marks.js') }}" defer></script>
 {% endblock %}

@@ -35,9 +35,14 @@
 {% endif %}
 
 <form method="post">
+    <p class="no-print">
+        <button type="button" class="btn btn-secondary" data-mark-all="Present">All Present</button>
+        <button type="button" class="btn btn-secondary" data-mark-all="Absent">All Absent</button>
+    </p>
+    <p id="attendance-counts" class="hint"></p>
     <input type="hidden" name="section_id" value="{{ section_id }}">
     <input type="hidden" name="day" value="{{ day }}">
-    <div class="table-wrap">
+    <div class="table-wrap" id="attendance-sheet">
         <table>
             <thead>
                 <tr><th>Roll No</th><th>Admission No</th><th>Name</th><th>Status</th></tr>
@@ -51,7 +56,7 @@
                     <td class="radio-group">
                         {% for st in statuses %}
                         <label>
-                            <input type="radio" name="status_{{ r.enrollment_id }}" value="{{ st.status_id }}"
+                            <input type="radio" name="status_{{ r.enrollment_id }}" value="{{ st.status_id }}" data-status="{{ st.name }}"
                                    {{ 'checked' if (r.status_id == st.status_id) or (not r.status_id and st.name == 'Present') }}>
                             {{ st.name }}
                         </label>
@@ -69,4 +74,7 @@
     {% endif %}
 </form>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/attendance.js') }}" defer></script>
 {% endblock %}
