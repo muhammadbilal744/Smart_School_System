@@ -219,3 +219,7 @@ h1 .status { vertical-align: middle; margin-left: 8px; }
 /* ---------- exams, marks, results ---------- */
 .marks-input { width: 90px !important; margin: 0 !important; }
 input[type="checkbox"] { width: auto; transform: scale(1.2); }
+
+/* ---------- JavaScript helpers ---------- */
+input.invalid { border-color: #b91c1c; background: #fde8e8; }
+input:disabled { background: #eceff1; }
