@@ -10,6 +10,7 @@
 {% endif %}
 
 <form method="post" class="form-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-grid">
         <div>
             <label for="fee_category_id">Fee category *</label>

@@ -38,6 +38,7 @@
 <h2>{{ match.class_name }} - {{ match.section_name }}, {{ match.subject_name }} (total marks {{ es.total_marks }})</h2>
 
 <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="assignment" value="{{ chosen }}">
     <input type="hidden" name="exam_id" value="{{ exam_id }}">
     <p id="marks-summary" class="hint"></p>

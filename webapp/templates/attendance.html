@@ -35,6 +35,7 @@
 {% endif %}
 
 <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p class="no-print">
         <button type="button" class="btn btn-secondary" data-mark-all="Present">All Present</button>
         <button type="button" class="btn btn-secondary" data-mark-all="Absent">All Absent</button>

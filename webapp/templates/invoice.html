@@ -23,6 +23,7 @@
 {% endif %}
 {% if invoice.balance > 0 %}
 <form method="post" class="form-card" data-confirm="Record a payment of Rs {amount_paid}?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-grid">
         <div>
             <label for="amount_paid">Amount (Rs) *</label>
