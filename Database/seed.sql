@@ -209,28 +209,3 @@ JOIN exam x    ON x.exam_id = es.exam_id
 JOIN section s ON s.class_id = x.class_id
 JOIN enrollment e ON e.section_id = s.section_id AND e.session_id = x.session_id;
 
-
-SELECT count(*) FROM student;       -- 36
-SELECT count(*) FROM attendance;    -- 720
-SELECT count(*) FROM result;        -- 216
-
-
-SELECT s.admission_no,
-       s.name,
-       cl.name  AS class,
-       sec.name AS section,
-       i.amount,
-       COALESCE(SUM(p.amount_paid), 0)            AS paid,
-       i.amount - COALESCE(SUM(p.amount_paid), 0) AS balance
-FROM fee_invoice i
-JOIN enrollment e   ON e.enrollment_id = i.enrollment_id
-JOIN student s      ON s.student_id = e.student_id
-JOIN section sec    ON sec.section_id = e.section_id
-JOIN class cl       ON cl.class_id = sec.class_id
-JOIN fee_category c ON c.fee_category_id = i.fee_category_id
-LEFT JOIN payment p ON p.invoice_id = i.invoice_id
-WHERE c.name = 'Monthly Tuition'
-  AND i.billing_month = '2026-10-01'
-GROUP BY i.invoice_id, s.admission_no, s.name, cl.name, sec.name
-HAVING i.amount - COALESCE(SUM(p.amount_paid), 0) > 0
-ORDER BY balance DESC, s.name;
