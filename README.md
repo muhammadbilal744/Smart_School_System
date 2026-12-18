@@ -3,7 +3,7 @@
 A web-based school management system built as a Database Management Systems (DBMS) semester project.
 It manages students, attendance, fees, exams, marks and results for **one school per installation**.
 
-**Status:** Version 1 is complete. The database, the Flask web application and the test plan are finished.
+**Status:** Version 1 is complete. The database, the Flask web application and the database test plan are finished.
 Version 2 ideas are listed under [Future Work](#future-work).
 
 ---
@@ -24,7 +24,7 @@ Version 2 ideas are listed under [Future Work](#future-work).
 
 | Layer | Technology |
 |---|---|
-| Database | PostgreSQL 14 or newer |
+| Database | PostgreSQL 14 or newer (`trigger.sql` uses `CREATE OR REPLACE TRIGGER`) |
 | Backend | Python, Flask, psycopg2 |
 | Frontend | HTML, CSS, JavaScript (helpers only; the server checks everything again) |
 
