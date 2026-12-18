@@ -58,6 +58,8 @@ Database/
   trigger.sql     5 triggers
   queries.sql     10 report queries
   tests.sql       database tests (they change data, see the warning below)
+docs/
+  relationships.md  Shows the relationships between the entities 
 ER_Diagram/
   ER_Diagram.png  ER diagram
   school_db.dbml  diagram source (paste into https://dbdiagram.io)
