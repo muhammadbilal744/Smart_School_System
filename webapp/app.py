@@ -1,6 +1,8 @@
-# app.py - Flask application (slice 6: students, attendance, fees, exams, marks, results, audit log)
+# app.py - Flask application (students, attendance, fees, exams, marks, results, audit log)
+import hmac
 import os
-from datetime import date
+import secrets
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
@@ -13,8 +15,47 @@ from werkzeug.security import check_password_hash
 from database import query_all, query_one, run_in_transaction   # (also loads the .env file)
 
 app = Flask(__name__)
-# The secret key signs the login cookie. Put a long random value in .env.
-app.secret_key = os.getenv("SECRET_KEY", "dev-only-change-me")
+
+# The secret key signs the login cookie. It must be set in .env (a long random text).
+# There is no fallback value on purpose: a known key would let anyone forge a login cookie.
+_secret = os.getenv("SECRET_KEY", "").strip()
+if not _secret or _secret == "put_a_long_random_text_here":
+    raise RuntimeError(
+        "SECRET_KEY is missing. Copy .env.example to .env and set SECRET_KEY to a long random text.\n"
+        "You can make one with:  python -c \"import secrets; print(secrets.token_hex(32))\""
+    )
+app.secret_key = _secret
+
+# Safer login cookie
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,                 # JavaScript cannot read the cookie
+    SESSION_COOKIE_SAMESITE="Lax",                # the browser does not send it on cross-site POSTs
+    SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE") == "1",   # set COOKIE_SECURE=1 when the site uses https
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+)
+
+
+# ------------------------------------------------------------
+# CSRF protection
+# Every POST form carries a hidden random token that is also kept in the session.
+# A page on another website cannot read the token, so it cannot send a valid POST.
+# ------------------------------------------------------------
+def csrf_token():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_hex(32)
+    return session["csrf_token"]
+
+
+app.jinja_env.globals["csrf_token"] = csrf_token      # templates call {{ csrf_token() }}
+
+
+@app.before_request
+def check_csrf():
+    if request.method == "POST":
+        sent = request.form.get("csrf_token", "")
+        expected = session.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(sent.encode(), expected.encode()):
+            abort(400, description="Invalid or missing security token. Reload the page and try again.")
 
 GENDERS = ["Male", "Female", "Other"]
 STATUSES = ["Active", "Withdrawn", "Transferred"]
@@ -93,6 +134,7 @@ def login():
             error = "This account is deactivated. Please contact the administrator."
         else:
             session.clear()
+            session.permanent = True
             session["user_id"] = user["user_id"]
             session["username"] = user["username"]
             session["role"] = user["role"]
@@ -992,4 +1034,6 @@ def audit():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # Debug mode shows detailed errors and lets visitors run code if the app is public.
+    # It is OFF by default. To turn it on while developing, set FLASK_DEBUG=1 in .env.
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1")
