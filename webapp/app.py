@@ -1,8 +1,10 @@
 # app.py - Flask application (students, attendance, fees, exams, marks, results, audit log)
 import hmac
+import math
 import os
 import re
 import secrets
+import time
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
@@ -57,6 +59,48 @@ def check_csrf():
         expected = session.get("csrf_token", "")
         if not expected or not hmac.compare_digest(sent.encode(), expected.encode()):
             abort(400, description="Invalid or missing security token. Reload the page and try again.")
+
+
+# ------------------------------------------------------------
+# Login attempt limit
+# After 5 wrong passwords the login is blocked for 5 minutes. The counter is kept in the
+# memory of the running app (one counter per computer address and username), so it needs
+# no database table. It starts again from zero when the app restarts.
+# ------------------------------------------------------------
+LOGIN_MAX_FAILS = 5          # wrong passwords allowed
+LOGIN_LOCK_SECONDS = 300     # 5 minutes of waiting after that
+LOGIN_FORGET_SECONDS = 900   # old mistakes are forgotten after 15 quiet minutes
+_login_failures = {}         # key -> {"count": n, "last": time, "locked_until": time}
+
+
+def login_wait_seconds(key):
+    """How many seconds this key must still wait (0 means it may try)."""
+    record = _login_failures.get(key)
+    if record and record["locked_until"] > time.time():
+        return math.ceil(record["locked_until"] - time.time())
+    return 0
+
+
+def register_failed_login(key):
+    """Count one wrong password. Returns the seconds to wait (0 if not blocked yet)."""
+    now = time.time()
+    if len(_login_failures) > 1000:            # keep the memory small
+        for k in [k for k, r in _login_failures.items() if now - r["last"] > LOGIN_FORGET_SECONDS]:
+            del _login_failures[k]
+    record = _login_failures.get(key)
+    if record is None or now - record["last"] > LOGIN_FORGET_SECONDS or 0 < record["locked_until"] <= now:
+        record = {"count": 0, "last": now, "locked_until": 0}
+    record["count"] += 1
+    record["last"] = now
+    if record["count"] >= LOGIN_MAX_FAILS:
+        record["locked_until"] = now + LOGIN_LOCK_SECONDS
+    _login_failures[key] = record
+    return login_wait_seconds(key)
+
+
+def too_many_attempts_text(seconds):
+    minutes = max(1, -(-seconds // 60))        # round up to whole minutes
+    return f"Too many wrong attempts. Please wait {minutes} minute(s) and try again."
 
 GENDERS = ["Male", "Female", "Other"]
 STATUSES = ["Active", "Withdrawn", "Transferred"]
@@ -149,6 +193,12 @@ def login():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
+        key = (request.remote_addr, username.lower())
+
+        wait = login_wait_seconds(key)
+        if wait:
+            # blocked: the password is not even checked
+            return render_template("login.html", error=too_many_attempts_text(wait))
 
         user = query_one(
             """SELECT user_id, username, password_hash, role, teacher_id, is_active
@@ -158,10 +208,12 @@ def login():
 
         # same message for "no such user" and "wrong password", so nobody can guess usernames
         if user is None or not check_password_hash(user["password_hash"], password):
-            error = "Wrong username or password."
+            wait = register_failed_login(key)
+            error = too_many_attempts_text(wait) if wait else "Wrong username or password."
         elif not user["is_active"]:
             error = "This account is deactivated. Please contact the administrator."
         else:
+            _login_failures.pop(key, None)       # a correct login clears the counter
             session.clear()
             session.permanent = True
             session["user_id"] = user["user_id"]
@@ -177,6 +229,43 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("login"))
+
+
+@app.route("/account/password", methods=["GET", "POST"])
+@role_required("admin", "teacher")
+def change_password():
+    """Every user (admin or teacher) can change his or her own password."""
+    error = None
+    if request.method == "POST":
+        current = request.form.get("current_password", "")
+        new = request.form.get("new_password", "")
+        confirm = request.form.get("confirm_password", "")
+        key = ("password", session["user_id"])
+
+        wait = login_wait_seconds(key)
+        user = query_one("SELECT password_hash FROM app_user WHERE user_id = %s", (session["user_id"],))
+        if wait:
+            error = too_many_attempts_text(wait)
+        elif user is None or not check_password_hash(user["password_hash"], current):
+            wait = register_failed_login(key)
+            error = too_many_attempts_text(wait) if wait else "The current password is wrong."
+        elif len(new) < MIN_PASSWORD:
+            error = f"The new password must be at least {MIN_PASSWORD} characters."
+        elif new != confirm:
+            error = "The two new passwords do not match."
+        elif new == current:
+            error = "The new password must be different from the current one."
+        else:
+            run_in_transaction(
+                lambda cur: cur.execute("UPDATE app_user SET password_hash = %s WHERE user_id = %s",
+                                        (generate_password_hash(new), session["user_id"])),
+                user_id=session["user_id"],
+            )
+            _login_failures.pop(key, None)
+            flash("Your password was changed.")
+            return redirect(url_for("dashboard"))
+
+    return render_template("change_password.html", error=error)
 
 
 # ------------------------------------------------------------
