@@ -223,3 +223,6 @@ input[type="checkbox"] { width: auto; transform: scale(1.2); }
 /* ---------- JavaScript helpers ---------- */
 input.invalid { border-color: #b91c1c; background: #fde8e8; }
 input:disabled { background: #eceff1; }
+
+/* ---------- pagination (students and fees lists) ---------- */
+.pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 16px 0; flex-wrap: wrap; }

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Fees{% endblock %}
 {% block content %}
-<h1>Fee invoices ({{ invoices|length }})</h1>
+<h1>Fee invoices ({{ pager.total }})</h1>
 <p class="subtitle">Balance and status are calculated from the invoices and payments.
     <a href="{{ url_for('fees_report') }}">Reports</a></p>
 
@@ -56,5 +56,6 @@
         </tbody>
     </table>
 </div>
-<p class="hint">At most 300 invoices are shown. Use the filters to narrow the list.</p>
+{% include "_pager.html" %}
+<p class="hint">The cards above add up every invoice that matches the filters, not only this page.</p>
 {% endblock %}

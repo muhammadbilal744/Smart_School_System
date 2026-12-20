@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Students{% endblock %}
 {% block content %}
-<h1>Students ({{ students|length }})</h1>
-<p class="subtitle">Class, section and roll number of every enrolled student.</p>
+<h1>Students ({{ pager.total }})</h1>
+<p class="subtitle">Class, section and roll number of every student enrolled in the current academic session.</p>
 
 <div class="toolbar">
     <form method="get" class="search-form">
@@ -47,4 +47,5 @@
         </tbody>
     </table>
 </div>
+{% include "_pager.html" %}
 {% endblock %}

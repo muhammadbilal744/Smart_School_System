@@ -1,0 +1,11 @@
+{% if pager.pages > 1 %}
+<nav class="pager">
+    {% if pager.page > 1 %}
+    <a class="btn btn-secondary" href="{{ url_for(request.endpoint, page=pager.page - 1, **pager.args) }}">&laquo; Previous</a>
+    {% endif %}
+    <span>Page {{ pager.page }} of {{ pager.pages }} ({{ pager.total }} total)</span>
+    {% if pager.page < pager.pages %}
+    <a class="btn btn-secondary" href="{{ url_for(request.endpoint, page=pager.page + 1, **pager.args) }}">Next &raquo;</a>
+    {% endif %}
+</nav>
+{% endif %}
