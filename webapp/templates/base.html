@@ -20,6 +20,7 @@
         <a href="{{ url_for('marks') }}" class="{{ 'active' if request.endpoint == 'marks' }}">Marks</a>
         <a href="{{ url_for('results') }}" class="{{ 'active' if request.endpoint in ('results', 'result_card') }}">Results</a>
         {% if session.role == 'admin' %}
+        <a href="{{ url_for('teachers') }}" class="{{ 'active' if request.endpoint in ('teachers', 'add_teacher', 'edit_teacher') }}">Teachers</a>
         <a href="{{ url_for('fees') }}" class="{{ 'active' if request.endpoint in ('fees', 'generate_invoices', 'invoice_detail', 'fees_report', 'receipt') }}">Fees</a>
         <a href="{{ url_for('audit') }}" class="{{ 'active' if request.endpoint == 'audit' }}">Audit log</a>
         {% endif %}

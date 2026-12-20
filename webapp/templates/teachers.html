@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Teachers{% endblock %}
+{% block content %}
+<h1>Teachers ({{ teachers|length }})</h1>
+<p class="subtitle">Teachers, their logins and how many subject assignments each one has.</p>
+
+<div class="toolbar">
+    <form method="get" class="search-form">
+        <input type="text" placeholder="Search by name or username" data-filter-table="#teachers-table" autocomplete="off">
+    </form>
+    <a href="{{ url_for('add_teacher') }}" class="btn">+ Add teacher</a>
+</div>
+
+<div class="table-wrap">
+    <table id="teachers-table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Phone</th>
+                <th>Joined</th>
+                <th>Status</th>
+                <th>Login</th>
+                <th class="right">Assignments</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for t in teachers %}
+            <tr>
+                <td>{{ t.name }}</td>
+                <td>{{ t.phone or '' }}</td>
+                <td>{{ t.joining_date.strftime('%d %b %Y') if t.joining_date else '' }}</td>
+                <td>{{ t.status }}</td>
+                <td>
+                    {% if t.username %}{{ t.username }}{{ '' if t.is_active else ' (deactivated)' }}
+                    {% else %}No login{% endif %}
+                </td>
+                <td class="right">{{ t.assignments }}</td>
+                <td><a href="{{ url_for('edit_teacher', teacher_id=t.teacher_id) }}">Edit</a></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7">No teachers yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<p class="hint">Subject assignments (which teacher teaches which subject in which section) are added in the next update.</p>
+{% endblock %}

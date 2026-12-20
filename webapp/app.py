@@ -1,6 +1,7 @@
 # app.py - Flask application (students, attendance, fees, exams, marks, results, audit log)
 import hmac
 import os
+import re
 import secrets
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -10,7 +11,7 @@ import psycopg2
 from psycopg2 import errors
 from flask import (Flask, render_template, request, redirect, url_for,
                    session, flash, abort)
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import query_all, query_one, run_in_transaction   # (also loads the .env file)
 
@@ -71,6 +72,13 @@ def role_required(*roles):
         @wraps(view)
         def wrapped(*args, **kwargs):
             if "user_id" not in session:
+                return redirect(url_for("login"))
+            # check the account on every page, so "deactivate" works at once and not after 8 hours
+            account = query_one("SELECT is_active FROM app_user WHERE user_id = %s",
+                                (session["user_id"],))
+            if account is None or not account["is_active"]:
+                session.clear()
+                flash("This account is deactivated. Please contact the administrator.")
                 return redirect(url_for("login"))
             if session["role"] not in roles:
                 return "You do not have permission to open this page.", 403
@@ -339,6 +347,155 @@ def edit_student(student_id):
 
     return render_template("student_form.html", mode="edit", error=error, v=values,
                            student=student, sections=[], genders=GENDERS, statuses=STATUSES)
+
+
+# ------------------------------------------------------------
+# Teachers and their logins (admin only)
+# ------------------------------------------------------------
+TEACHER_STATUSES = ("Active", "Resigned")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,50}$")
+MIN_PASSWORD = 8
+
+
+def check_login_fields(username, password):
+    """Return an error text, or None when the username and password are acceptable."""
+    if not USERNAME_RE.match(username):
+        return "Username must be 3 to 50 letters, digits, dot, dash or underscore."
+    if len(password) < MIN_PASSWORD:
+        return f"Password must be at least {MIN_PASSWORD} characters."
+    return None
+
+
+@app.route("/teachers")
+@role_required("admin")
+def teachers():
+    rows = query_all(
+        """SELECT t.teacher_id, t.name, t.phone, t.joining_date, t.status,
+                  u.username, u.is_active,
+                  (SELECT COUNT(*) FROM teaching_assignment ta
+                   WHERE ta.teacher_id = t.teacher_id) AS assignments
+           FROM teacher t
+           LEFT JOIN app_user u ON u.teacher_id = t.teacher_id
+           ORDER BY t.status, t.name, t.teacher_id"""
+    )
+    return render_template("teachers.html", teachers=rows)
+
+
+@app.route("/teachers/add", methods=["GET", "POST"])
+@role_required("admin")
+def add_teacher():
+    error = None
+    values = {}
+    if request.method == "POST":
+        values = request.form
+        name = (values.get("name") or "").strip()
+        username = (values.get("username") or "").strip()
+        password = values.get("password") or ""
+
+        if not name:
+            error = "Teacher name is required."
+        elif username or password:                 # a login was asked for
+            error = check_login_fields(username, password)
+
+        if error is None:
+            def work(cur):
+                cur.execute(
+                    """INSERT INTO teacher (name, phone, joining_date)
+                       VALUES (%s, %s, %s) RETURNING teacher_id""",
+                    (name, clean(values.get("phone")), clean(values.get("joining_date"))),
+                )
+                teacher_id = cur.fetchone()["teacher_id"]
+                if username:
+                    cur.execute(
+                        """INSERT INTO app_user (username, password_hash, role, teacher_id)
+                           VALUES (%s, %s, 'teacher', %s)""",
+                        (username, generate_password_hash(password), teacher_id),
+                    )
+
+            try:
+                run_in_transaction(work, user_id=session["user_id"])
+                flash(f"Teacher {name} was added" + (f" with the login {username}." if username else "."))
+                return redirect(url_for("teachers"))
+            except errors.UniqueViolation:
+                error = "This username is already used by another account."
+            except psycopg2.DataError:
+                error = "Please check the date and the other values."
+
+    return render_template("teacher_form.html", mode="add", error=error, v=values,
+                           statuses=TEACHER_STATUSES, login=None, login_active=True)
+
+
+@app.route("/teachers/<int:teacher_id>/edit", methods=["GET", "POST"])
+@role_required("admin")
+def edit_teacher(teacher_id):
+    teacher = query_one("SELECT * FROM teacher WHERE teacher_id = %s", (teacher_id,))
+    if teacher is None:
+        abort(404)
+    login = query_one(
+        "SELECT user_id, username, is_active FROM app_user WHERE teacher_id = %s", (teacher_id,)
+    )
+
+    error = None
+    values = teacher
+    login_active = bool(login and login["is_active"])
+    if request.method == "POST":
+        values = request.form
+        name = (values.get("name") or "").strip()
+        status = values.get("status")
+        username = (values.get("username") or "").strip()
+        password = values.get("password") or ""
+        login_active = values.get("login_active") == "on"
+
+        if not name:
+            error = "Teacher name is required."
+        elif status not in TEACHER_STATUSES:
+            error = "Please choose a valid status."
+        elif login is None and (username or password):        # create a login now
+            if status != "Active":
+                error = "A resigned teacher cannot get a login."
+            else:
+                error = check_login_fields(username, password)
+        elif login is not None and password and len(password) < MIN_PASSWORD:
+            error = f"Password must be at least {MIN_PASSWORD} characters."
+
+        if error is None:
+            def work(cur):
+                cur.execute(
+                    "UPDATE teacher SET name = %s, phone = %s, joining_date = %s, status = %s "
+                    "WHERE teacher_id = %s",
+                    (name, clean(values.get("phone")), clean(values.get("joining_date")),
+                     status, teacher_id),
+                )
+                if login is not None:
+                    # a resigned teacher can never log in
+                    active = login_active and status == "Active"
+                    if password:
+                        cur.execute(
+                            "UPDATE app_user SET is_active = %s, password_hash = %s WHERE user_id = %s",
+                            (active, generate_password_hash(password), login["user_id"]),
+                        )
+                    else:
+                        cur.execute("UPDATE app_user SET is_active = %s WHERE user_id = %s",
+                                    (active, login["user_id"]))
+                elif username:
+                    cur.execute(
+                        """INSERT INTO app_user (username, password_hash, role, teacher_id)
+                           VALUES (%s, %s, 'teacher', %s)""",
+                        (username, generate_password_hash(password), teacher_id),
+                    )
+
+            try:
+                run_in_transaction(work, user_id=session["user_id"])
+                flash(f"Teacher {name} was updated.")
+                return redirect(url_for("teachers"))
+            except errors.UniqueViolation:
+                error = "This username is already used by another account."
+            except psycopg2.DataError:
+                error = "Please check the date and the other values."
+
+    return render_template("teacher_form.html", mode="edit", error=error, v=values,
+                           teacher=teacher, statuses=TEACHER_STATUSES,
+                           login=login, login_active=login_active)
 
 
 # ------------------------------------------------------------
