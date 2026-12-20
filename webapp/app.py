@@ -105,6 +105,27 @@ def section_choices():
 
 
 # ------------------------------------------------------------
+# Pagination: long lists are shown 25 rows per page (?page=2 ...)
+# The database does the work (LIMIT and OFFSET), so the page stays fast with thousands of rows.
+# ------------------------------------------------------------
+PER_PAGE = 25
+
+
+def make_pager(total):
+    """Read ?page= from the address and work out which rows this page needs."""
+    try:
+        page = int(request.args.get("page", 1))
+    except ValueError:
+        page = 1
+    pages = max(1, -(-total // PER_PAGE))          # round up
+    page = min(max(page, 1), pages)                # keep the page number inside 1..pages
+    # the other filters (q, status, month) are kept in the Previous and Next links
+    args = {k: v for k, v in request.args.items() if k != "page" and v}
+    return {"page": page, "pages": pages, "total": total, "args": args,
+            "limit": PER_PAGE, "offset": (page - 1) * PER_PAGE}
+
+
+# ------------------------------------------------------------
 # Login and logout (FR-01.1, FR-01.5, BR-09)
 # ------------------------------------------------------------
 @app.route("/")
@@ -177,6 +198,11 @@ def students():
     if q:
         conditions.append("(s.name ILIKE %s OR s.admission_no ILIKE %s)")
         params += [f"%{q}%", f"%{q}%"]
+    # only the current academic session, so a student never appears twice after promotion
+    session_id = current_session_id()
+    if session_id:
+        conditions.append("e.session_id = %s")
+        params.append(session_id)
     if session["role"] == "teacher":
         # a teacher sees only the students of the sections assigned to him or her (BR-08)
         conditions.append("""EXISTS (SELECT 1 FROM teaching_assignment ta
@@ -187,6 +213,12 @@ def students():
 
     where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
 
+    total = query_one(
+        "SELECT COUNT(*) AS n FROM student s JOIN enrollment e ON e.student_id = s.student_id" + where,
+        params,
+    )["n"]
+    pager = make_pager(total)
+
     rows = query_all(
         """SELECT s.student_id, s.admission_no, s.name, s.status,
                   cl.name AS class_name, sec.name AS section_name, e.roll_no
@@ -194,10 +226,10 @@ def students():
            JOIN enrollment e ON e.student_id = s.student_id
            JOIN section sec  ON sec.section_id = e.section_id
            JOIN class cl     ON cl.class_id = sec.class_id"""
-        + where + " ORDER BY cl.name, sec.name, e.roll_no",
-        params,
+        + where + " ORDER BY cl.name, sec.name, e.roll_no, s.student_id LIMIT %s OFFSET %s",
+        params + [pager["limit"], pager["offset"]],
     )
-    return render_template("students.html", students=rows, q=q)
+    return render_template("students.html", students=rows, q=q, pager=pager)
 
 
 @app.route("/students/add", methods=["GET", "POST"])
@@ -500,17 +532,22 @@ def fees():
         params += [f"%{q}%", f"%{q}%"]
     where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
 
-    rows = query_all(
-        "SELECT * FROM v_invoice_balance" + where +
-        " ORDER BY billing_month DESC, student_name, invoice_id LIMIT 300",
+    # totals cover every invoice that matches the filters, not only the rows on this page
+    summary = query_one(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount, "
+        "COALESCE(SUM(paid), 0) AS paid, COALESCE(SUM(balance), 0) AS balance "
+        "FROM v_invoice_balance" + where,
         params,
     )
-    totals = {
-        "amount": sum(r["amount"] for r in rows),
-        "paid": sum(r["paid"] for r in rows),
-        "balance": sum(r["balance"] for r in rows),
-    }
-    return render_template("fees.html", invoices=rows, totals=totals,
+    pager = make_pager(summary["n"])
+    totals = {"amount": summary["amount"], "paid": summary["paid"], "balance": summary["balance"]}
+
+    rows = query_all(
+        "SELECT * FROM v_invoice_balance" + where +
+        " ORDER BY billing_month DESC, student_name, invoice_id LIMIT %s OFFSET %s",
+        params + [pager["limit"], pager["offset"]],
+    )
+    return render_template("fees.html", invoices=rows, totals=totals, pager=pager,
                            status=status, month=month, q=q)
 
 
