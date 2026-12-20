@@ -226,3 +226,15 @@ input:disabled { background: #eceff1; }
 
 /* ---------- pagination (students and fees lists) ---------- */
 .pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 16px 0; flex-wrap: wrap; }
+
+/* ---------- setup pages ---------- */
+a.card-link { text-decoration: none; color: inherit; display: block; }
+a.card-link:hover .card { border-left-color: var(--primary); }
+.card .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.inline-form { display: inline; margin: 0; }
+.btn-small { padding: 4px 12px; font-size: 13px; }
+.btn-danger { background: #b91c1c; }
+.btn-danger:hover { background: #991b1b; }
+.add-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.add-row > div { flex: 1 1 200px; }
+.add-row input, .add-row select { margin-bottom: 0; }

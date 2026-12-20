@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Classes and sections{% endblock %}
+{% block content %}
+<h1>Classes and sections</h1>
+<p class="subtitle">A class has one or more sections (for example Class 6 has 6-A and 6-B). Students are enrolled in a section.</p>
+
+<div class="form-card">
+    <form method="post" action="{{ url_for('add_class') }}" class="add-row">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div>
+            <label for="class_name">New class</label>
+            <input type="text" id="class_name" name="name" maxlength="50" placeholder="Example: Class 9" required>
+        </div>
+        <button type="submit" class="btn">Add class</button>
+    </form>
+</div>
+
+<div class="form-card" style="margin-top: 16px;">
+    <form method="post" action="{{ url_for('add_section') }}" class="add-row">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div>
+            <label for="section_class">Class</label>
+            <select id="section_class" name="class_id" required>
+                <option value="">Choose...</option>
+                {% for cl in classes %}<option value="{{ cl.class_id }}">{{ cl.name }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="section_name">New section</label>
+            <input type="text" id="section_name" name="name" maxlength="20" placeholder="Example: A" required>
+        </div>
+        <button type="submit" class="btn">Add section</button>
+    </form>
+</div>
+
+<h2>Classes ({{ classes|length }})</h2>
+<div class="table-wrap">
+    <table>
+        <thead><tr><th>Class</th><th class="right">Sections</th><th></th></tr></thead>
+        <tbody>
+            {% for cl in classes %}
+            <tr>
+                <td>{{ cl.name }}</td>
+                <td class="right">{{ cl.sections }}</td>
+                <td class="right">
+                    <form method="post" action="{{ url_for('delete_class', class_id=cl.class_id) }}" class="inline-form"
+                          data-confirm="Delete the class {{ cl.name }}?">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-small btn-danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3">No classes yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<h2>Sections ({{ sections|length }})</h2>
+<div class="table-wrap">
+    <table>
+        <thead><tr><th>Class</th><th>Section</th><th class="right">Students (current session)</th><th></th></tr></thead>
+        <tbody>
+            {% for sec in sections %}
+            <tr>
+                <td>{{ sec.class_name }}</td>
+                <td>{{ sec.section_name }}</td>
+                <td class="right">{{ sec.students }}</td>
+                <td class="right">
+                    <form method="post" action="{{ url_for('delete_section', section_id=sec.section_id) }}" class="inline-form"
+                          data-confirm="Delete the section {{ sec.class_name }} - {{ sec.section_name }}?">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-small btn-danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4">No sections yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<p class="hint">The database refuses to delete a class or section that is still used by students, exams or assignments.</p>
+{% endblock %}

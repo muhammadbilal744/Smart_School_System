@@ -499,6 +499,208 @@ def edit_teacher(teacher_id):
 
 
 # ------------------------------------------------------------
+# Setup: classes, sections, subjects and teaching assignments (admin only)
+# Every change is a POST that ends with a redirect and a message (success or error).
+# ------------------------------------------------------------
+def setup_change(work, success, duplicate="That already exists.",
+                 in_use="It is used by other records, so the database does not allow this."):
+    """Run one setup change and show the result as a message.
+    The database itself refuses duplicates (UNIQUE) and records that are still in use (FOREIGN KEY)."""
+    try:
+        run_in_transaction(work, user_id=session["user_id"])
+        flash(success)
+    except errors.UniqueViolation:
+        flash(duplicate, "error")
+    except errors.ForeignKeyViolation:
+        flash(in_use, "error")
+    except psycopg2.DataError:
+        flash("Please check the values and try again.", "error")
+
+
+@app.route("/setup")
+@role_required("admin")
+def setup_home():
+    counts = query_one(
+        """SELECT (SELECT count(*) FROM teacher) AS teachers,
+                  (SELECT count(*) FROM class) AS classes,
+                  (SELECT count(*) FROM section) AS sections,
+                  (SELECT count(*) FROM subject) AS subjects,
+                  (SELECT count(*) FROM teaching_assignment WHERE session_id = %s) AS assignments""",
+        (current_session_id(),),
+    )
+    return render_template("setup.html", counts=counts)
+
+
+# ---------- classes and sections ----------
+@app.route("/setup/classes")
+@role_required("admin")
+def setup_classes():
+    classes = query_all(
+        """SELECT cl.class_id, cl.name,
+                  (SELECT count(*) FROM section s WHERE s.class_id = cl.class_id) AS sections
+           FROM class cl ORDER BY cl.name"""
+    )
+    sections = query_all(
+        """SELECT sec.section_id, sec.name AS section_name, cl.name AS class_name,
+                  (SELECT count(*) FROM enrollment e
+                   WHERE e.section_id = sec.section_id AND e.session_id = %s) AS students
+           FROM section sec JOIN class cl ON cl.class_id = sec.class_id
+           ORDER BY cl.name, sec.name""",
+        (current_session_id(),),
+    )
+    return render_template("setup_classes.html", classes=classes, sections=sections)
+
+
+@app.route("/setup/classes/add", methods=["POST"])
+@role_required("admin")
+def add_class():
+    name = (request.form.get("name") or "").strip()
+    if not name or len(name) > 50:
+        flash("Class name is required (up to 50 characters).", "error")
+    else:
+        setup_change(lambda cur: cur.execute("INSERT INTO class (name) VALUES (%s)", (name,)),
+                     f"Class {name} was added.", duplicate="A class with this name already exists.")
+    return redirect(url_for("setup_classes"))
+
+
+@app.route("/setup/classes/<int:class_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_class(class_id):
+    setup_change(lambda cur: cur.execute("DELETE FROM class WHERE class_id = %s", (class_id,)),
+                 "Class was deleted.",
+                 in_use="This class still has sections or exams, so it cannot be deleted.")
+    return redirect(url_for("setup_classes"))
+
+
+@app.route("/setup/sections/add", methods=["POST"])
+@role_required("admin")
+def add_section():
+    class_id = (request.form.get("class_id") or "").strip()
+    name = (request.form.get("name") or "").strip()
+    if not class_id.isdigit() or not name or len(name) > 20:
+        flash("Choose a class and type a section name (up to 20 characters).", "error")
+    else:
+        setup_change(
+            lambda cur: cur.execute("INSERT INTO section (class_id, name) VALUES (%s, %s)",
+                                    (int(class_id), name)),
+            f"Section {name} was added.",
+            duplicate="This class already has a section with that name.",
+            in_use="The selected class does not exist.")
+    return redirect(url_for("setup_classes"))
+
+
+@app.route("/setup/sections/<int:section_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_section(section_id):
+    setup_change(lambda cur: cur.execute("DELETE FROM section WHERE section_id = %s", (section_id,)),
+                 "Section was deleted.",
+                 in_use="This section still has students or teaching assignments, so it cannot be deleted.")
+    return redirect(url_for("setup_classes"))
+
+
+# ---------- subjects ----------
+@app.route("/setup/subjects")
+@role_required("admin")
+def setup_subjects():
+    subjects = query_all(
+        """SELECT sub.subject_id, sub.name,
+                  (SELECT count(*) FROM teaching_assignment ta
+                   WHERE ta.subject_id = sub.subject_id) AS assignments
+           FROM subject sub ORDER BY sub.name"""
+    )
+    return render_template("setup_subjects.html", subjects=subjects)
+
+
+@app.route("/setup/subjects/add", methods=["POST"])
+@role_required("admin")
+def add_subject():
+    name = (request.form.get("name") or "").strip()
+    if not name or len(name) > 100:
+        flash("Subject name is required (up to 100 characters).", "error")
+    else:
+        setup_change(lambda cur: cur.execute("INSERT INTO subject (name) VALUES (%s)", (name,)),
+                     f"Subject {name} was added.", duplicate="A subject with this name already exists.")
+    return redirect(url_for("setup_subjects"))
+
+
+@app.route("/setup/subjects/<int:subject_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_subject(subject_id):
+    setup_change(lambda cur: cur.execute("DELETE FROM subject WHERE subject_id = %s", (subject_id,)),
+                 "Subject was deleted.",
+                 in_use="This subject is used by teaching assignments or exams, so it cannot be deleted.")
+    return redirect(url_for("setup_subjects"))
+
+
+# ---------- teaching assignments: which teacher teaches which subject in which section ----------
+@app.route("/assignments")
+@role_required("admin")
+def assignments():
+    session_id = current_session_id()
+    total = query_one("SELECT COUNT(*) AS n FROM teaching_assignment WHERE session_id = %s",
+                      (session_id,))["n"]
+    pager = make_pager(total)
+    rows = query_all(
+        """SELECT ta.assignment_id, cl.name AS class_name, sec.name AS section_name,
+                  sub.name AS subject_name, t.name AS teacher_name, t.status AS teacher_status
+           FROM teaching_assignment ta
+           JOIN section sec ON sec.section_id = ta.section_id
+           JOIN class cl    ON cl.class_id = sec.class_id
+           JOIN subject sub ON sub.subject_id = ta.subject_id
+           JOIN teacher t   ON t.teacher_id = ta.teacher_id
+           WHERE ta.session_id = %s
+           ORDER BY cl.name, sec.name, sub.name, ta.assignment_id
+           LIMIT %s OFFSET %s""",
+        (session_id, pager["limit"], pager["offset"]),
+    )
+    teachers_active = query_all("SELECT teacher_id, name FROM teacher WHERE status = 'Active' ORDER BY name")
+    subjects_all = query_all("SELECT subject_id, name FROM subject ORDER BY name")
+    session_row = (query_one("SELECT name FROM academic_session WHERE session_id = %s", (session_id,))
+                   if session_id else None)
+    return render_template("assignments.html", assignments=rows, pager=pager,
+                           teachers=teachers_active, subjects=subjects_all,
+                           sections=section_choices(),
+                           session_name=session_row["name"] if session_row else None)
+
+
+@app.route("/assignments/add", methods=["POST"])
+@role_required("admin")
+def add_assignment():
+    ids = [request.form.get(k, "").strip() for k in ("teacher_id", "subject_id", "section_id")]
+    session_id = current_session_id()
+    if not all(i.isdigit() for i in ids):
+        flash("Choose a teacher, a subject and a section.", "error")
+    elif session_id is None:
+        flash("There is no academic session yet.", "error")
+    else:
+        teacher_id, subject_id, section_id = (int(i) for i in ids)
+        teacher = query_one("SELECT status FROM teacher WHERE teacher_id = %s", (teacher_id,))
+        if teacher is None or teacher["status"] != "Active":
+            flash("Only an active teacher can be assigned.", "error")
+        else:
+            setup_change(
+                lambda cur: cur.execute(
+                    """INSERT INTO teaching_assignment (teacher_id, subject_id, section_id, session_id)
+                       VALUES (%s, %s, %s, %s)""",
+                    (teacher_id, subject_id, section_id, session_id)),
+                "Assignment was added.",
+                duplicate="This subject already has a teacher in that section for this session. "
+                          "Remove the old assignment first.",
+                in_use="The teacher, subject or section does not exist.")
+    return redirect(url_for("assignments"))
+
+
+@app.route("/assignments/<int:assignment_id>/delete", methods=["POST"])
+@role_required("admin")
+def delete_assignment(assignment_id):
+    setup_change(
+        lambda cur: cur.execute("DELETE FROM teaching_assignment WHERE assignment_id = %s",
+                                (assignment_id,)),
+        "Assignment was removed. The teacher can no longer enter marks or attendance for it.")
+    return redirect(url_for("assignments"))
+
+
+# ------------------------------------------------------------
 # Attendance: daily sheet (FR-06.1 to FR-06.4) and monthly report (FR-06.5)
 # ------------------------------------------------------------
 def allowed_sections():

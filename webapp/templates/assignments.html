@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Teaching assignments{% endblock %}
+{% block content %}
+<h1>Teaching assignments ({{ pager.total }})</h1>
+<p class="subtitle">
+    Which teacher teaches which subject in which section{% if session_name %} in session {{ session_name }}{% endif %}.
+    A teacher can only see and enter data for the sections and subjects listed here.
+</p>
+
+<div class="form-card">
+    <form method="post" action="{{ url_for('add_assignment') }}" class="add-row">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div>
+            <label for="a_teacher">Teacher</label>
+            <select id="a_teacher" name="teacher_id" required>
+                <option value="">Choose...</option>
+                {% for t in teachers %}<option value="{{ t.teacher_id }}">{{ t.name }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="a_subject">Subject</label>
+            <select id="a_subject" name="subject_id" required>
+                <option value="">Choose...</option>
+                {% for sub in subjects %}<option value="{{ sub.subject_id }}">{{ sub.name }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="a_section">Class and section</label>
+            <select id="a_section" name="section_id" required>
+                <option value="">Choose...</option>
+                {% for sec in sections %}<option value="{{ sec.section_id }}">{{ sec.class_name }} - {{ sec.section_name }}</option>{% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn">Add assignment</button>
+    </form>
+</div>
+
+<div class="table-wrap" style="margin-top: 16px;">
+    <table>
+        <thead><tr><th>Class and section</th><th>Subject</th><th>Teacher</th><th></th></tr></thead>
+        <tbody>
+            {% for a in assignments %}
+            <tr>
+                <td>{{ a.class_name }} - {{ a.section_name }}</td>
+                <td>{{ a.subject_name }}</td>
+                <td>{{ a.teacher_name }}{{ ' (resigned)' if a.teacher_status != 'Active' }}</td>
+                <td class="right">
+                    <form method="post" action="{{ url_for('delete_assignment', assignment_id=a.assignment_id) }}" class="inline-form"
+                          data-confirm="Remove this assignment?">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-small btn-danger">Remove</button>
+                    </form>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4">No assignments yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% include "_pager.html" %}
+<p class="hint">One subject in one section has one teacher. To change the teacher, remove the old assignment and add a new one.</p>
+{% endblock %}

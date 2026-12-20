@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Setup{% endblock %}
+{% block content %}
+<h1>Setup</h1>
+<p class="subtitle">Teachers, classes, subjects and who teaches what. These pages replace the SQL scripts you had to run in pgAdmin.</p>
+
+<div class="cards">
+    <a class="card-link" href="{{ url_for('teachers') }}">
+        <div class="card"><div class="number">{{ counts.teachers }}</div><div class="label">Teachers and logins</div></div>
+    </a>
+    <a class="card-link" href="{{ url_for('setup_classes') }}">
+        <div class="card"><div class="number">{{ counts.classes }}</div><div class="label">Classes</div>
+            <div class="sub">{{ counts.sections }} sections</div></div>
+    </a>
+    <a class="card-link" href="{{ url_for('setup_subjects') }}">
+        <div class="card"><div class="number">{{ counts.subjects }}</div><div class="label">Subjects</div></div>
+    </a>
+    <a class="card-link" href="{{ url_for('assignments') }}">
+        <div class="card"><div class="number">{{ counts.assignments }}</div><div class="label">Teaching assignments</div>
+            <div class="sub">current session</div></div>
+    </a>
+</div>
+{% endblock %}
