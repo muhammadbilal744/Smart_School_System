@@ -2,7 +2,10 @@
 {% block title %}Fee reports{% endblock %}
 {% block content %}
 <h1>Fee reports</h1>
-<p class="subtitle"><a href="{{ url_for('fees') }}">Back to invoices</a></p>
+<p class="subtitle">
+    <a href="{{ url_for('fees') }}">Back to invoices</a>
+    <a href="{{ url_for('fees_report_export', month=month) }}" class="btn btn-secondary">Export CSV</a>
+</p>
 
 <h2>Collection by month</h2>
 <div class="table-wrap">

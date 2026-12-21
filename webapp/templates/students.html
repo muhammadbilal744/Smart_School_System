@@ -13,6 +13,7 @@
     {% if session.role == 'admin' %}
     <a href="{{ url_for('add_student') }}" class="btn">+ Add student</a>
     {% endif %}
+    <a href="{{ url_for('students_export', q=q) }}" class="btn btn-secondary">Export CSV</a>
 </div>
 
 <div class="table-wrap">

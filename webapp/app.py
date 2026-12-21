@@ -1,5 +1,7 @@
 # app.py - Flask application (students, attendance, fees, exams, marks, results, audit log)
+import csv
 import hmac
+import io
 import math
 import os
 import re
@@ -11,7 +13,7 @@ from functools import wraps
 
 import psycopg2
 from psycopg2 import errors
-from flask import (Flask, render_template, request, redirect, url_for,
+from flask import (Flask, Response, render_template, request, redirect, url_for,
                    session, flash, abort)
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -135,6 +137,23 @@ def clean(value):
     """Trim spaces. An empty text becomes None (NULL in the database)."""
     value = (value or "").strip()
     return value or None
+
+
+def csv_response(filename, rows):
+    """Build a UTF-8 CSV download safe to open in spreadsheet applications."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    for row in rows:
+        safe_row = []
+        for value in row:
+            text = "" if value is None else str(value)
+            if text.startswith(("=", "+", "-", "@")):
+                text = "'" + text
+            safe_row.append(text)
+        writer.writerow(safe_row)
+    response = Response("\ufeff" + output.getvalue(), content_type="text/csv; charset=utf-8")
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 def current_session_id():
@@ -327,6 +346,43 @@ def students():
         params + [pager["limit"], pager["offset"]],
     )
     return render_template("students.html", students=rows, q=q, pager=pager)
+
+
+@app.route("/students/export")
+@role_required("admin", "teacher")
+def students_export():
+    q = (request.args.get("q") or "").strip()
+    conditions = []
+    params = []
+    if q:
+        conditions.append("(s.name ILIKE %s OR s.admission_no ILIKE %s)")
+        params += [f"%{q}%", f"%{q}%"]
+    session_id = current_session_id()
+    if session_id:
+        conditions.append("e.session_id = %s")
+        params.append(session_id)
+    if session["role"] == "teacher":
+        conditions.append("""EXISTS (SELECT 1 FROM teaching_assignment ta
+                                     WHERE ta.teacher_id = %s
+                                       AND ta.section_id = e.section_id
+                                       AND ta.session_id = e.session_id)""")
+        params.append(session["teacher_id"])
+    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+    rows = query_all(
+        """SELECT s.admission_no, s.name, cl.name AS class_name, sec.name AS section_name,
+                  e.roll_no, s.status
+           FROM student s
+           JOIN enrollment e ON e.student_id = s.student_id
+           JOIN section sec ON sec.section_id = e.section_id
+           JOIN class cl ON cl.class_id = sec.class_id"""
+        + where + " ORDER BY cl.name, sec.name, e.roll_no, s.student_id",
+        params,
+    )
+    return csv_response("students.csv", [
+        ["Admission No", "Name", "Class", "Section", "Roll No", "Status"],
+        *[[r["admission_no"], r["name"], r["class_name"], r["section_name"],
+           r["roll_no"], r["status"]] for r in rows],
+    ])
 
 
 @app.route("/students/add", methods=["GET", "POST"])
@@ -911,27 +967,52 @@ def attendance_report():
         except ValueError:
             error = "Please choose a valid month."
         else:
-            # Present and Late count as attended. Absent and Leave do not.
-            rows = query_all(
-                """SELECT s.admission_no, s.name, e.roll_no,
-                          COUNT(*) AS school_days,
-                          COUNT(*) FILTER (WHERE st.name IN ('Present', 'Late')) AS days_attended,
-                          ROUND(100.0 * COUNT(*) FILTER (WHERE st.name IN ('Present', 'Late'))
-                                / COUNT(*), 1) AS attendance_percent
-                   FROM attendance a
-                   JOIN attendance_status st ON st.status_id = a.status_id
-                   JOIN enrollment e ON e.enrollment_id = a.enrollment_id
-                   JOIN student s    ON s.student_id = e.student_id
-                   WHERE e.section_id = %s
-                     AND a.attendance_date >= %s
-                     AND a.attendance_date < (%s::date + interval '1 month')
-                   GROUP BY e.enrollment_id, s.admission_no, s.name, e.roll_no
-                   ORDER BY e.roll_no""",
-                (int(section_id), month_start, month_start),
-            )
+            rows = attendance_report_rows(int(section_id), month_start)
 
     return render_template("attendance_report.html", sections=sections, section_id=section_id,
                            month=month, section=section, rows=rows, error=error)
+
+
+def attendance_report_rows(section_id, month_start):
+    return query_all(
+        """SELECT s.admission_no, s.name, e.roll_no,
+                  COUNT(*) AS school_days,
+                  COUNT(*) FILTER (WHERE st.name IN ('Present', 'Late')) AS days_attended,
+                  ROUND(100.0 * COUNT(*) FILTER (WHERE st.name IN ('Present', 'Late'))
+                        / COUNT(*), 1) AS attendance_percent
+           FROM attendance a
+           JOIN attendance_status st ON st.status_id = a.status_id
+           JOIN enrollment e ON e.enrollment_id = a.enrollment_id
+           JOIN student s    ON s.student_id = e.student_id
+           WHERE e.section_id = %s
+             AND a.attendance_date >= %s
+             AND a.attendance_date < (%s::date + interval '1 month')
+           GROUP BY e.enrollment_id, s.admission_no, s.name, e.roll_no
+           ORDER BY e.roll_no""",
+        (section_id, month_start, month_start),
+    )
+
+
+@app.route("/attendance/report/export")
+@role_required("admin", "teacher")
+def attendance_report_export():
+    section_id = (request.args.get("section_id") or "").strip()
+    month = (request.args.get("month") or "").strip()
+    if not section_id.isdigit():
+        abort(400, description="Choose a section before exporting the report.")
+    section = find_section(int(section_id))
+    if section is None:
+        return "You are not assigned to this section.", 403
+    month_start = month_to_date(month)
+    if month_start is None:
+        abort(400, description="Choose a valid month before exporting the report.")
+    rows = attendance_report_rows(int(section_id), month_start)
+    return csv_response("monthly-attendance.csv", [
+        ["Roll No", "Admission No", "Name", "School Days", "Attended",
+         "Attendance Percent"],
+        *[[r["roll_no"], r["admission_no"], r["name"], r["school_days"],
+           r["days_attended"], r["attendance_percent"]] for r in rows],
+    ])
 
 
 # ------------------------------------------------------------
@@ -997,6 +1078,39 @@ def fees():
     )
     return render_template("fees.html", invoices=rows, totals=totals, pager=pager,
                            status=status, month=month, q=q)
+
+
+@app.route("/fees/export")
+@role_required("admin")
+def fees_export():
+    status = (request.args.get("status") or "").strip()
+    month = (request.args.get("month") or "").strip()
+    q = (request.args.get("q") or "").strip()
+    conditions = []
+    params = []
+    if status in ("Unpaid", "Partial", "Paid"):
+        conditions.append("status = %s")
+        params.append(status)
+    if month and month_to_date(month):
+        conditions.append("billing_month = %s")
+        params.append(month_to_date(month))
+    if q:
+        conditions.append("(student_name ILIKE %s OR admission_no ILIKE %s)")
+        params += [f"%{q}%", f"%{q}%"]
+    where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+    rows = query_all(
+        "SELECT invoice_id, admission_no, student_name, fee_category, billing_month, "
+        "amount, paid, balance, status FROM v_invoice_balance" + where +
+        " ORDER BY billing_month DESC, student_name, invoice_id",
+        params,
+    )
+    return csv_response("fee-invoices.csv", [
+        ["Invoice", "Admission No", "Student", "Fee", "Billing Month",
+         "Amount", "Paid", "Balance", "Status"],
+        *[[r["invoice_id"], r["admission_no"], r["student_name"], r["fee_category"],
+           r["billing_month"], r["amount"], r["paid"], r["balance"], r["status"]]
+          for r in rows],
+    ])
 
 
 @app.route("/fees/generate", methods=["GET", "POST"])
@@ -1182,6 +1296,51 @@ def fees_report():
                            total_due=total_due, month=month)
 
 
+@app.route("/fees/report/export")
+@role_required("admin")
+def fees_report_export():
+    month = (request.args.get("month") or "").strip()
+    summary = query_all(
+        """SELECT i.billing_month, c.name AS fee_category, COUNT(*) AS invoices,
+                  SUM(i.amount) AS invoiced,
+                  COALESCE(SUM(pp.paid), 0) AS collected,
+                  SUM(i.amount) - COALESCE(SUM(pp.paid), 0) AS outstanding
+           FROM fee_invoice i
+           JOIN fee_category c ON c.fee_category_id = i.fee_category_id
+           LEFT JOIN (SELECT invoice_id, SUM(amount_paid) AS paid
+                      FROM payment GROUP BY invoice_id) pp ON pp.invoice_id = i.invoice_id
+           GROUP BY i.billing_month, c.name
+           ORDER BY i.billing_month DESC, c.name""")
+    where = " WHERE status <> 'Paid'"
+    params = []
+    if month and month_to_date(month):
+        where += " AND billing_month = %s"
+        params.append(month_to_date(month))
+    defaulters = query_all(
+        "SELECT admission_no, student_name, fee_category, billing_month, amount, paid, balance, status "
+        "FROM v_invoice_balance" + where + " ORDER BY balance DESC, student_name",
+        params,
+    )
+    csv_rows = [
+        ["Collection by month"],
+        ["Month", "Fee", "Invoices", "Invoiced", "Collected", "Outstanding"],
+    ]
+    csv_rows.extend([
+        [r["billing_month"], r["fee_category"], r["invoices"], r["invoiced"],
+         r["collected"], r["outstanding"]] for r in summary
+    ])
+    csv_rows.extend([
+        [],
+        ["Fee defaulters"],
+        ["Admission No", "Student", "Fee", "Month", "Amount", "Paid", "Balance", "Status"],
+    ])
+    csv_rows.extend([
+        [r["admission_no"], r["student_name"], r["fee_category"], r["billing_month"],
+         r["amount"], r["paid"], r["balance"], r["status"]] for r in defaulters
+    ])
+    return csv_response("fee-report.csv", csv_rows)
+
+
 # ------------------------------------------------------------
 # Exams (admin), marks entry (teacher or admin) and results (FR-08)
 # Grades are never stored. They are worked out from the grading policy that is
@@ -1207,6 +1366,32 @@ def current_exams(session_id):
         """SELECT x.exam_id, x.name, x.class_id, cl.name AS class_name
            FROM exam x JOIN class cl ON cl.class_id = x.class_id
            WHERE x.session_id = %s ORDER BY cl.name, x.name""", (session_id,))
+
+
+def results_for_section(exam_id, section_id, session_id):
+    subject_count = query_one(
+        "SELECT count(*) AS n FROM exam_subject WHERE exam_id = %s", (exam_id,)
+    )["n"]
+    rows = query_all(
+        """SELECT e.enrollment_id, e.roll_no, s.name, s.admission_no,
+                  r.marks_obtained, r.total_marks, r.percentage, r.grade, r.position, r.papers
+           FROM enrollment e
+           JOIN student s ON s.student_id = e.student_id
+           LEFT JOIN (
+               SELECT t.enrollment_id, t.marks_obtained, t.total_marks, t.percentage, t.grade,
+                      RANK() OVER (ORDER BY t.percentage DESC) AS position,
+                      (SELECT count(*) FROM result r2
+                       JOIN exam_subject es2 ON es2.exam_subject_id = r2.exam_subject_id
+                       WHERE r2.enrollment_id = t.enrollment_id
+                         AND es2.exam_id = t.exam_id) AS papers
+               FROM v_student_result t
+               WHERE t.exam_id = %s
+           ) r ON r.enrollment_id = e.enrollment_id
+           WHERE e.section_id = %s AND e.session_id = %s AND s.status = 'Active'
+           ORDER BY r.position NULLS LAST, e.roll_no""",
+        (exam_id, section_id, session_id),
+    )
+    return subject_count, rows
 
 
 def allowed_assignments(session_id):
@@ -1424,30 +1609,50 @@ def results():
             error = "This exam is not for the class of the chosen section."
             exam = None
         else:
-            subject_count = query_one("SELECT count(*) AS n FROM exam_subject WHERE exam_id = %s",
-                                      (exam["exam_id"],))["n"]
-            rows = query_all(
-                """SELECT e.enrollment_id, e.roll_no, s.name, s.admission_no,
-                          r.marks_obtained, r.total_marks, r.percentage, r.grade, r.position, r.papers
-                   FROM enrollment e
-                   JOIN student s ON s.student_id = e.student_id
-                   LEFT JOIN (
-                       SELECT t.enrollment_id, t.marks_obtained, t.total_marks, t.percentage, t.grade,
-                              RANK() OVER (ORDER BY t.percentage DESC) AS position,
-                              (SELECT count(*) FROM result r2
-                               JOIN exam_subject es2 ON es2.exam_subject_id = r2.exam_subject_id
-                               WHERE r2.enrollment_id = t.enrollment_id
-                                 AND es2.exam_id = t.exam_id) AS papers
-                       FROM v_student_result t
-                       WHERE t.exam_id = %s
-                   ) r ON r.enrollment_id = e.enrollment_id
-                   WHERE e.section_id = %s AND e.session_id = %s AND s.status = 'Active'
-                   ORDER BY r.position NULLS LAST, e.roll_no""",
-                (exam["exam_id"], section["section_id"], session_id))
+            subject_count, rows = results_for_section(
+                exam["exam_id"], section["section_id"], session_id
+            )
 
     return render_template("results.html", sections=sections, exams=exam_list,
                            exam_id=exam_id, section_id=section_id, section=section,
                            exam=exam, rows=rows, subject_count=subject_count, error=error)
+
+
+@app.route("/results/export")
+@role_required("admin", "teacher")
+def results_export():
+    session_id = current_session_id()
+    exam_id = (request.args.get("exam_id") or "").strip()
+    section_id = (request.args.get("section_id") or "").strip()
+    if not exam_id.isdigit() or not section_id.isdigit():
+        abort(400, description="Choose an exam and section before exporting results.")
+    section = find_section(int(section_id))
+    if section is None:
+        return "You are not assigned to this section.", 403
+    exam = query_one(
+        "SELECT exam_id, class_id, session_id FROM exam WHERE exam_id = %s",
+        (int(exam_id),),
+    )
+    sec_row = query_one("SELECT class_id FROM section WHERE section_id = %s",
+                        (section["section_id"],))
+    if (exam is None or exam["session_id"] != session_id
+            or exam["class_id"] != sec_row["class_id"]):
+        abort(400, description="This exam is not for the class and current session of the chosen section.")
+    subject_count, rows = results_for_section(
+        exam["exam_id"], section["section_id"], session_id
+    )
+    csv_rows = [[
+        "Position", "Roll No", "Admission No", "Name", "Marks", "Total Marks",
+        "Percentage", "Grade", "Papers", "Paper Count", "Completion",
+    ]]
+    csv_rows.extend([
+        [r["position"], r["roll_no"], r["admission_no"], r["name"],
+         r["marks_obtained"], r["total_marks"], r["percentage"], r["grade"],
+         r["papers"] or 0, subject_count,
+         "Incomplete" if r["papers"] is None or r["papers"] < subject_count else "Complete"]
+        for r in rows
+    ])
+    return csv_response("results.csv", csv_rows)
 
 
 @app.route("/results/card")

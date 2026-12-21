@@ -12,11 +12,15 @@ Version 2 ideas are listed under [Future Work](#future-work).
 
 - **Two roles:** Administrator and Teacher. A teacher sees only the sections and subjects assigned to him or her.
 - **Students:** search, add and edit. A new student is enrolled in a section with the next free roll number.
+- **Setup:** manage teachers and logins, classes, sections, subjects and teaching assignments.
 - **Attendance:** daily sheet (Present, Absent, Late, Leave) and a monthly attendance report per section.
 - **Fees:** generate invoices per month, record full or partial payments, print receipts, see defaulters and a collection report.
 - **Exams and marks:** create exams with subject-wise total marks, enter marks (or mark a student absent), see results and printable result cards.
 - **Grading:** grades are calculated from the grading policy linked to each exam.
 - **Audit log:** every payment and result change is recorded with the user, time, old values and new values.
+- **CSV exports:** download the full filtered invoice list, students in the current session, fee report, monthly attendance report and results. Exports use a UTF-8 BOM for Excel and neutralize formula-like cell values.
+- **Account and request protections:** hashed passwords, password changes, CSRF protection and an in-memory login attempt limit.
+- **Pagination:** long lists show 25 rows per page; active filters are preserved while paging.
 
 ---
 
@@ -59,13 +63,15 @@ Database/
   queries.sql     10 report queries
   tests.sql       database tests (they change data, see the warning below)
 docs/
-  relationships.md  Shows the relationships between the entities 
+  relationships.md  Shows the relationships between the entities
+  normalization.md  Explains 1NF, 2NF, 3NF and the documented exceptions
+  new_tests.md      Manual test cases for added features
 ER_Diagram/
   ER_Diagram.png  ER diagram
   school_db.dbml  diagram source (paste into https://dbdiagram.io)
   ER_Diagram.sql  SQL exported from the diagram
 webapp/
-  app.py          Flask application (20 routes)
+  app.py          Flask application and page/API routes
   database.py     the only file that talks to PostgreSQL
   requirements.txt
   .env.example    copy this to .env and fill in your values
@@ -157,13 +163,15 @@ and a change with no logged-in user. Run **one test at a time** and compare it w
 | Page | Who can open it |
 |---|---|
 | Login, logout, dashboard | Admin, Teacher |
-| Students (search) | Admin, Teacher (teacher sees only own sections) |
+| Students (search, CSV export) | Admin, Teacher (teacher sees only own sections) |
 | Add and edit student | Admin |
-| Attendance sheet and monthly report | Admin, Teacher (teacher only own sections) |
+| Teachers and login accounts | Admin |
+| Classes, sections, subjects and teaching assignments | Admin |
+| Attendance sheet and monthly report (CSV export) | Admin, Teacher (teacher only own sections) |
 | Marks entry | Admin, Teacher (teacher only own section and subject) |
-| Results and result cards | Admin, Teacher (teacher only own sections) |
+| Results and result cards (CSV export) | Admin, Teacher (teacher only own sections) |
 | Exams (list and create) | Admin |
-| Fees: invoices, generate, payment, receipt, reports | Admin |
+| Fees: invoices (CSV export), generate, payment, receipt, reports (CSV export) | Admin |
 | Audit log | Admin |
 
 ---
@@ -172,13 +180,11 @@ and a change with no logged-in user. Run **one test at a time** and compare it w
 
 These are planned for Version 2 and are not part of Version 1:
 
-- Admin pages for teachers, users, classes, sections, subjects and academic sessions (these are added with SQL in pgAdmin for now)
+- Admin pages for creating academic sessions and promoting students
 - Student and parent portal (a third role)
-- Re-enrolling students in the next academic session
 - Payment correction with a reason, discounts and late fees
 - Separate guardian table
 - Dashboard charts, timetable, announcements, SMS or WhatsApp fee reminders
-- CSRF protection, login attempt limits and pagination
 
 ---
 

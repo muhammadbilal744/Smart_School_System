@@ -19,6 +19,7 @@
         {% if status or month or q %}<a href="{{ url_for('fees') }}" class="btn btn-secondary">Clear</a>{% endif %}
     </form>
     <a href="{{ url_for('generate_invoices') }}" class="btn">+ Generate invoices</a>
+    <a href="{{ url_for('fees_export', status=status, month=month, q=q) }}" class="btn btn-secondary">Export CSV</a>
 </div>
 
 <div class="cards">
