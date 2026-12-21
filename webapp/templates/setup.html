@@ -19,5 +19,11 @@
         <div class="card"><div class="number">{{ counts.assignments }}</div><div class="label">Teaching assignments</div>
             <div class="sub">current session</div></div>
     </a>
+    <a class="card-link" href="{{ url_for('setup_sessions') }}">
+        <div class="card"><div class="number">{{ counts.sessions }}</div><div class="label">Academic sessions</div></div>
+    </a>
+    <a class="card-link" href="{{ url_for('promote_students') }}">
+        <div class="card"><div class="number">Go</div><div class="label">Promote students</div></div>
+    </a>
 </div>
 {% endblock %}

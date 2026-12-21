@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Promote students{% endblock %}
+{% block content %}
+<h1>Promote students</h1>
+<p class="subtitle">
+    Choose a source section and a target section in a later-starting academic session.
+    Only Active students are listed; selected students already in the target session will be skipped.
+    <a href="{{ url_for('setup_home') }}">Back to setup</a>
+</p>
+
+<form method="get" class="form-card">
+    <div class="form-grid">
+        <div>
+            <label for="source_session_id">Source session</label>
+            <select id="source_session_id" name="source_session_id" required>
+                <option value="">Choose...</option>
+                {% for item in sessions %}
+                <option value="{{ item.session_id }}" {{ 'selected' if source_session_id == item.session_id|string }}>
+                    {{ item.name }} ({{ item.start_date }} - {{ item.end_date }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="source_section_id">Source section</label>
+            <select id="source_section_id" name="source_section_id" required>
+                <option value="">Choose...</option>
+                {% for sec in sections %}
+                <option value="{{ sec.section_id }}" {{ 'selected' if source_section_id == sec.section_id|string }}>
+                    {{ sec.class_name }} - {{ sec.section_name }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="target_session_id">Later target session</label>
+            <select id="target_session_id" name="target_session_id" required>
+                <option value="">Choose...</option>
+                {% for item in target_sessions %}
+                <option value="{{ item.session_id }}" {{ 'selected' if target_session_id == item.session_id|string }}>
+                    {{ item.name }} ({{ item.start_date }} - {{ item.end_date }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="target_section_id">Target section</label>
+            <select id="target_section_id" name="target_section_id" required>
+                <option value="">Choose...</option>
+                {% for sec in sections %}
+                <option value="{{ sec.section_id }}" {{ 'selected' if target_section_id == sec.section_id|string }}>
+                    {{ sec.class_name }} - {{ sec.section_name }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+    <button type="submit" class="btn">Load active students</button>
+</form>
+
+{% if source_session_id and source_section_id and target_session_id and target_section_id %}
+<h2>Active students ({{ students|length }})</h2>
+{% if students %}
+<form method="post" class="form-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="source_session_id" value="{{ source_session_id }}">
+    <input type="hidden" name="source_section_id" value="{{ source_section_id }}">
+    <input type="hidden" name="target_session_id" value="{{ target_session_id }}">
+    <input type="hidden" name="target_section_id" value="{{ target_section_id }}">
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Select</th><th>Roll No</th><th>Admission No</th><th>Student</th><th>Source section</th><th>Target session</th></tr></thead>
+            <tbody>
+                {% for student in students %}
+                <tr>
+                    <td><input type="checkbox" name="student_ids" value="{{ student.student_id }}" checked></td>
+                    <td>{{ student.roll_no if student.roll_no is not none else '-' }}</td>
+                    <td>{{ student.admission_no }}</td>
+                    <td>{{ student.name }}</td>
+                    <td>{{ student.class_name }} - {{ student.section_name }}</td>
+                    <td>{% if student.already_enrolled %}Already enrolled (will be skipped){% else %}Ready{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="hint">All Active students are selected by default. Withdrawn and Transferred students are never promoted.</p>
+    <button type="submit" class="btn">Promote selected students</button>
+</form>
+{% elif source_session and source_section_id and target_session_id and target_section_id %}
+<p class="hint">There are no Active students enrolled in the selected source section and session.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

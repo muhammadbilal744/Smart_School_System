@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Academic sessions{% endblock %}
+{% block content %}
+<h1>Academic sessions</h1>
+<p class="subtitle">
+    The current session contains today; if ranges overlap, the one with the latest start date wins.
+    If none contains today, the session with the latest start date is used.
+    <a href="{{ url_for('setup_home') }}">Back to setup</a>
+</p>
+
+<div class="form-card">
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid">
+            <div>
+                <label for="session_name">Session name</label>
+                <input type="text" id="session_name" name="name" maxlength="20" placeholder="Example: 2027-2028" required>
+            </div>
+            <div>
+                <label for="start_date">Start date</label>
+                <input type="date" id="start_date" name="start_date" required>
+            </div>
+            <div>
+                <label for="end_date">End date</label>
+                <input type="date" id="end_date" name="end_date" required>
+            </div>
+        </div>
+        <button type="submit" class="btn">Create session</button>
+    </form>
+</div>
+
+<h2>Existing sessions</h2>
+<div class="table-wrap">
+    <table>
+        <thead><tr><th>Name</th><th>Start date</th><th>End date</th><th>Status</th></tr></thead>
+        <tbody>
+            {% for item in sessions %}
+            <tr>
+                <td>{{ item.name }}</td>
+                <td>{{ item.start_date }}</td>
+                <td>{{ item.end_date }}</td>
+                <td>{% if item.session_id == current_session_id %}Current{% else %}-{% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4">No academic sessions have been created.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

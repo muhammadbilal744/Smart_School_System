@@ -109,6 +109,10 @@ STATUSES = ["Active", "Withdrawn", "Transferred"]
 PAYMENT_METHODS = [("Cash", "Cash"), ("Bank_Transfer", "Bank transfer"), ("Cheque", "Cheque")]
 
 
+class PromotionError(Exception):
+    pass
+
+
 # ------------------------------------------------------------
 # Small helpers
 # ------------------------------------------------------------
@@ -670,10 +674,207 @@ def setup_home():
                   (SELECT count(*) FROM class) AS classes,
                   (SELECT count(*) FROM section) AS sections,
                   (SELECT count(*) FROM subject) AS subjects,
-                  (SELECT count(*) FROM teaching_assignment WHERE session_id = %s) AS assignments""",
+                  (SELECT count(*) FROM teaching_assignment WHERE session_id = %s) AS assignments,
+                  (SELECT count(*) FROM academic_session) AS sessions""",
         (current_session_id(),),
     )
     return render_template("setup.html", counts=counts)
+
+
+@app.route("/setup/sessions", methods=["GET", "POST"])
+@role_required("admin")
+def setup_sessions():
+    if request.method == "POST":
+        name = (request.form.get("name") or "").strip()
+        start_text = (request.form.get("start_date") or "").strip()
+        end_text = (request.form.get("end_date") or "").strip()
+        try:
+            start_date = date.fromisoformat(start_text)
+            end_date = date.fromisoformat(end_text)
+        except ValueError:
+            flash("Enter valid session start and end dates.", "error")
+        else:
+            if not name or len(name) > 20:
+                flash("Session name is required and must be at most 20 characters.", "error")
+            elif end_date <= start_date:
+                flash("The session end date must be later than its start date.", "error")
+            else:
+                setup_change(
+                    lambda cur: cur.execute(
+                        "INSERT INTO academic_session (name, start_date, end_date) VALUES (%s, %s, %s)",
+                        (name, start_date, end_date),
+                    ),
+                    f"Academic session {name} was created.",
+                    duplicate="An academic session with that name already exists.",
+                )
+        return redirect(url_for("setup_sessions"))
+
+    sessions = query_all(
+        "SELECT session_id, name, start_date, end_date FROM academic_session ORDER BY start_date DESC, session_id DESC"
+    )
+    return render_template("academic_sessions.html", sessions=sessions,
+                           current_session_id=current_session_id())
+
+
+@app.route("/setup/promote", methods=["GET", "POST"])
+@role_required("admin")
+def promote_students():
+    if request.method == "POST":
+        fields = [request.form.get(k, "").strip() for k in (
+            "source_session_id", "source_section_id", "target_session_id", "target_section_id"
+        )]
+        student_text_ids = request.form.getlist("student_ids")
+        if not all(value.isdigit() for value in fields):
+            flash("Choose a source session and section, and a later target session and section.", "error")
+        elif not student_text_ids or any(not value.isdigit() for value in student_text_ids):
+            flash("Select at least one active student to promote.", "error")
+        elif len(set(student_text_ids)) != len(student_text_ids):
+            flash("The selected student list is invalid. Reload the page and try again.", "error")
+        else:
+            source_session_id, source_section_id, target_session_id, target_section_id = (
+                int(value) for value in fields
+            )
+            student_ids = [int(value) for value in student_text_ids]
+
+            def work(cur):
+                cur.execute(
+                    "SELECT start_date FROM academic_session WHERE session_id = %s",
+                    (source_session_id,),
+                )
+                source_session = cur.fetchone()
+                cur.execute(
+                    "SELECT start_date FROM academic_session WHERE session_id = %s",
+                    (target_session_id,),
+                )
+                target_session = cur.fetchone()
+                if (source_session is None or target_session is None
+                        or target_session["start_date"] <= source_session["start_date"]):
+                    raise PromotionError("The target session must start later than the source session.")
+
+                cur.execute("SELECT section_id FROM section WHERE section_id = %s",
+                            (source_section_id,))
+                if cur.fetchone() is None:
+                    raise PromotionError("The selected source section no longer exists.")
+                cur.execute("SELECT section_id FROM section WHERE section_id = %s FOR UPDATE",
+                            (target_section_id,))
+                if cur.fetchone() is None:
+                    raise PromotionError("The selected target section no longer exists.")
+
+                cur.execute(
+                    """SELECT e.student_id, e.roll_no
+                       FROM enrollment e
+                       JOIN student s ON s.student_id = e.student_id
+                       WHERE e.session_id = %s AND e.section_id = %s
+                         AND s.status = 'Active' AND e.student_id = ANY(%s)
+                       ORDER BY e.roll_no NULLS LAST, e.student_id
+                       FOR UPDATE OF s""",
+                    (source_session_id, source_section_id, student_ids),
+                )
+                selected_students = cur.fetchall()
+                if len(selected_students) != len(student_ids):
+                    raise PromotionError(
+                        "Only active students enrolled in the chosen source section can be promoted."
+                    )
+
+                cur.execute(
+                    "SELECT student_id FROM enrollment "
+                    "WHERE session_id = %s AND student_id = ANY(%s)",
+                    (target_session_id, student_ids),
+                )
+                already_enrolled = {row["student_id"] for row in cur.fetchall()}
+                cur.execute(
+                    """SELECT COALESCE(MAX(roll_no), 0) + 1 AS next_roll
+                       FROM enrollment WHERE section_id = %s AND session_id = %s""",
+                    (target_section_id, target_session_id),
+                )
+                next_roll = cur.fetchone()["next_roll"]
+                promoted = 0
+                for student in selected_students:
+                    if student["student_id"] in already_enrolled:
+                        continue
+                    cur.execute(
+                        """INSERT INTO enrollment (student_id, section_id, session_id, roll_no)
+                           VALUES (%s, %s, %s, %s)""",
+                        (student["student_id"], target_section_id, target_session_id, next_roll),
+                    )
+                    next_roll += 1
+                    promoted += 1
+                return promoted, len(already_enrolled)
+
+            try:
+                promoted, skipped = run_in_transaction(work, user_id=session["user_id"])
+                flash(
+                    f"Promoted {promoted} student(s); skipped {skipped} already enrolled in the target session."
+                )
+            except PromotionError as exc:
+                flash(str(exc), "error")
+            except errors.UniqueViolation:
+                flash(
+                    "A target enrollment or roll number changed during promotion. "
+                    "No students were promoted; reload and try again.",
+                    "error",
+                )
+            except errors.ForeignKeyViolation:
+                flash("A selected section or session no longer exists.", "error")
+            except psycopg2.DataError:
+                flash("The promotion could not be saved because one of the selected values is invalid.", "error")
+        return redirect(url_for("promote_students", **{
+            key: value for key, value in zip(
+                ("source_session_id", "source_section_id", "target_session_id", "target_section_id"),
+                fields,
+            ) if value.isdigit()
+        }))
+
+    sessions = query_all(
+        "SELECT session_id, name, start_date, end_date FROM academic_session ORDER BY start_date, session_id"
+    )
+    source_session_id = (request.args.get("source_session_id") or "").strip()
+    if not source_session_id:
+        current_id = current_session_id()
+        source_session_id = str(current_id) if current_id is not None else ""
+    source_session = next(
+        (row for row in sessions if str(row["session_id"]) == source_session_id), None
+    )
+    source_section_id = (request.args.get("source_section_id") or "").strip()
+    target_session_id = (request.args.get("target_session_id") or "").strip()
+    target_section_id = (request.args.get("target_section_id") or "").strip()
+    sections = section_choices()
+    target_sessions = []
+    students = []
+
+    if source_session:
+        target_sessions = query_all(
+            """SELECT session_id, name, start_date, end_date FROM academic_session
+               WHERE start_date > %s ORDER BY start_date, session_id""",
+            (source_session["start_date"],),
+        )
+        if not any(str(row["session_id"]) == target_session_id for row in target_sessions):
+            target_session_id = ""
+
+    valid_source_section = any(str(row["section_id"]) == source_section_id for row in sections)
+    valid_target_section = any(str(row["section_id"]) == target_section_id for row in sections)
+    if (source_session and target_session_id and valid_source_section and valid_target_section):
+        students = query_all(
+            """SELECT s.student_id, s.admission_no, s.name, e.roll_no,
+                      cl.name AS class_name, sec.name AS section_name,
+                      EXISTS (SELECT 1 FROM enrollment target
+                              WHERE target.student_id = s.student_id
+                                AND target.session_id = %s) AS already_enrolled
+               FROM enrollment e
+               JOIN student s ON s.student_id = e.student_id
+               JOIN section sec ON sec.section_id = e.section_id
+               JOIN class cl ON cl.class_id = sec.class_id
+               WHERE e.session_id = %s AND e.section_id = %s AND s.status = 'Active'
+               ORDER BY e.roll_no NULLS LAST, s.name, s.student_id""",
+            (int(target_session_id), source_session["session_id"], int(source_section_id)),
+        )
+
+    return render_template(
+        "promote_students.html", sessions=sessions, source_session=source_session,
+        source_session_id=source_session_id, source_section_id=source_section_id,
+        target_session_id=target_session_id, target_section_id=target_section_id,
+        sections=sections, target_sessions=target_sessions, students=students,
+    )
 
 
 # ---------- classes and sections ----------

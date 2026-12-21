@@ -13,6 +13,7 @@ Version 2 ideas are listed under [Future Work](#future-work).
 - **Two roles:** Administrator and Teacher. A teacher sees only the sections and subjects assigned to him or her.
 - **Students:** search, add and edit. A new student is enrolled in a section with the next free roll number.
 - **Setup:** manage teachers and logins, classes, sections, subjects and teaching assignments.
+- **Academic sessions and promotion:** create sessions and promote selected Active students into a later session; already-enrolled students are skipped.
 - **Attendance:** daily sheet (Present, Absent, Late, Leave) and a monthly attendance report per section.
 - **Fees:** generate invoices per month, record full or partial payments, print receipts, see defaulters and a collection report.
 - **Exams and marks:** create exams with subject-wise total marks, enter marks (or mark a student absent), see results and printable result cards.
@@ -167,6 +168,7 @@ and a change with no logged-in user. Run **one test at a time** and compare it w
 | Add and edit student | Admin |
 | Teachers and login accounts | Admin |
 | Classes, sections, subjects and teaching assignments | Admin |
+| Academic sessions and student promotion | Admin |
 | Attendance sheet and monthly report (CSV export) | Admin, Teacher (teacher only own sections) |
 | Marks entry | Admin, Teacher (teacher only own section and subject) |
 | Results and result cards (CSV export) | Admin, Teacher (teacher only own sections) |
@@ -180,7 +182,6 @@ and a change with no logged-in user. Run **one test at a time** and compare it w
 
 These are planned for Version 2 and are not part of Version 1:
 
-- Admin pages for creating academic sessions and promoting students
 - Student and parent portal (a third role)
 - Payment correction with a reason, discounts and late fees
 - Separate guardian table
