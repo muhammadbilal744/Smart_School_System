@@ -2,7 +2,7 @@
 -- Smart School Management System - schema.sql  (Step 5)
 -- Database: PostgreSQL.  Run this INSIDE the school_db database.
 -- 21 tables. One school per installation (no school_id anywhere).
--- Triggers (payment, result, audit) come later in triggers.sql.
+-- Triggers (payment, result, audit) come later in trigger.sql.
 -- ============================================================
 
 -- Needed for the grade_scale overlap rule (EXCLUDE constraint)
@@ -157,7 +157,7 @@ CREATE TABLE payment (
     method      VARCHAR(15) NOT NULL,
     CONSTRAINT chk_payment_amount CHECK (amount_paid > 0),
     CONSTRAINT chk_payment_method CHECK (method IN ('Cash', 'Bank_Transfer', 'Cheque'))
-    -- BR-07 (payment must not exceed balance) is done by a trigger in triggers.sql
+    -- BR-07 (payment must not exceed balance) is done by a trigger in trigger.sql
 );
 
 -- ------------------------------------------------------------
@@ -218,7 +218,7 @@ CREATE TABLE result (
         (is_absent = FALSE AND marks_obtained IS NOT NULL AND marks_obtained >= 0)
     )
     -- marks <= total_marks and "student belongs to this exam's class and session"
-    -- need a trigger (they look at other tables). See triggers.sql.
+    -- need a trigger (they look at other tables). See trigger.sql.
 );
 
 -- ------------------------------------------------------------

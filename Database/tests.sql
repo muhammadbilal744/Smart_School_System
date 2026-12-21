@@ -1,7 +1,7 @@
 -- ============================================================
 -- Smart School Management System - tests.sql
 -- These are TESTS, they do not create anything permanent.
--- Run triggers.sql ONCE before using this file.
+-- Run trigger.sql ONCE before using this file.
 --
 -- HOW TO USE
 --   1. Open a Query Tool on school_db and open this file.
@@ -51,8 +51,11 @@ UPDATE result SET marks_obtained = 150 WHERE result_id = 1;
 
 -- ------------------------------------------------------------
 -- Test 5: correct marks
--- EXPECTED: UPDATE 1, and the SELECT shows UPDATE | 57.00 | 70.00
+-- EXPECTED: UPDATE 1; old_marks in the final SELECT matches current_marks below,
+-- and new_marks is 70.00.
 -- ------------------------------------------------------------
+SELECT marks_obtained AS current_marks FROM result WHERE result_id = 1;
+
 UPDATE result SET marks_obtained = 70 WHERE result_id = 1;
 
 SELECT action, old_values->>'marks_obtained' AS old_marks, new_values->>'marks_obtained' AS new_marks

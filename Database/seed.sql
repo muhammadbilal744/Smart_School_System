@@ -1,7 +1,7 @@
 -- ============================================================
 -- Smart School Management System - seed.sql  (Step 6)
 -- Sample data for ONE school. Run AFTER schema.sql, on a fresh database.
--- Run this BEFORE you create the triggers (triggers.sql), because the
+-- Run this BEFORE you create the triggers (trigger.sql), because the
 -- audit trigger needs a logged-in user that does not exist yet.
 --
 -- Logins (passwords are real hashes, made with Flask's werkzeug):
